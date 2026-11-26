@@ -3,7 +3,9 @@
 namespace App\Livewire\Auth;
 
 use App\Actions\Fortify\PasswordValidationRules;
+use App\Livewire\Concerns\ThrottlesWithCountdown;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
 use Livewire\Attributes\Layout;
@@ -13,6 +15,7 @@ use Livewire\Component;
 class ResetPassword extends Component
 {
     use PasswordValidationRules;
+    use ThrottlesWithCountdown;
 
     public string $token = '';
     public string $email = '';
@@ -34,6 +37,20 @@ class ResetPassword extends Component
             'email' => ['required', 'string', 'email'],
             'password' => $this->passwordRules(),
         ]);
+
+        // Le composant étant Livewire, le routeur n'applique aucun throttle sur cette action :
+        // chaque soumission vérifie (et consomme) le jeton de réinitialisation. Le jeton est
+        // aléatoire de 64 caractères — le risque de force brute est négligeable — mais on borne
+        // quand même à 10 vérifications/minute par IP. Le quota n'est consommé qu'après une
+        // validation réussie du formulaire : une faute de saisie ne bloque pas les autres
+        // visiteurs situés derrière la même IP (NAT partagé).
+        $throttleKey = 'password-reset:'.request()->ip();
+
+        if ($this->isThrottled($throttleKey, 10)) {
+            return;
+        }
+
+        RateLimiter::hit($throttleKey, 60);
 
         $status = Password::reset(
             [

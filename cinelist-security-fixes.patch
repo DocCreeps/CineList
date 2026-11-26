@@ -1,0 +1,82 @@
+diff --git a/app/Livewire/Auth/VerifyEmail.php b/app/Livewire/Auth/VerifyEmail.php
+--- a/app/Livewire/Auth/VerifyEmail.php
++++ b/app/Livewire/Auth/VerifyEmail.php
+@@ -2,13 +2,17 @@
+ 
+ namespace App\Livewire\Auth;
+ 
++use App\Livewire\Concerns\ThrottlesWithCountdown;
+ use Illuminate\Support\Facades\Auth;
++use Illuminate\Support\Facades\RateLimiter;
+ use Livewire\Attributes\Layout;
+ use Livewire\Component;
+ 
+ #[Layout('layouts.guest')]
+ class VerifyEmail extends Component
+ {
++    use ThrottlesWithCountdown;
++
+     public bool $sent = false;
+ 
+     public function resend(): void
+@@ -19,6 +23,18 @@
+             return;
+         }
+ 
++        // Chaque appel déclenche l'envoi d'un e-mail (SMTP + file d'attente) : sans limite, un
++        // compte non vérifié — ou un script détenant des identifiants — pourrait saturer la file
++        // et l'IP d'envoi (bombing). 3 renvois/minute par compte ; le trait notifie le navigateur
++        // (événement "throttled") qui décompte en direct et réactive le bouton à zéro.
++        $throttleKey = 'email-verification:'.Auth::id();
++
++        if ($this->isThrottled($throttleKey, 3)) {
++            return;
++        }
++
++        RateLimiter::hit($throttleKey, 60);
++
+         Auth::user()->sendEmailVerificationNotification();
+         $this->sent = true;
+     }
+diff --git a/app/Livewire/Auth/ResetPassword.php b/app/Livewire/Auth/ResetPassword.php
+--- a/app/Livewire/Auth/ResetPassword.php
++++ b/app/Livewire/Auth/ResetPassword.php
+@@ -3,7 +3,9 @@
+ namespace App\Livewire\Auth;
+ 
+ use App\Actions\Fortify\PasswordValidationRules;
++use App\Livewire\Concerns\ThrottlesWithCountdown;
+ use Illuminate\Support\Facades\Password;
++use Illuminate\Support\Facades\RateLimiter;
+ use Illuminate\Support\Str;
+ use Laravel\Fortify\Contracts\ResetsUserPasswords;
+ use Livewire\Attributes\Layout;
+@@ -13,6 +15,7 @@
+ class ResetPassword extends Component
+ {
+     use PasswordValidationRules;
++    use ThrottlesWithCountdown;
+ 
+     public string $token = '';
+     public string $email = '';
+@@ -34,6 +37,20 @@
+             'email' => ['required', 'string', 'email'],
+             'password' => $this->passwordRules(),
+         ]);
++
++        // Le composant étant Livewire, le routeur n'applique aucun throttle sur cette action :
++        // chaque soumission vérifie (et consomme) le jeton de réinitialisation. Le jeton est
++        // aléatoire de 64 caractères — le risque de force brute est négligeable — mais on borne
++        // quand même à 10 vérifications/minute par IP. Le quota n'est consommé qu'après une
++        // validation réussie du formulaire : une faute de saisie ne bloque pas les autres
++        // visiteurs situés derrière la même IP (NAT partagé).
++        $throttleKey = 'password-reset:'.request()->ip();
++
++        if ($this->isThrottled($throttleKey, 10)) {
++            return;
++        }
++
++        RateLimiter::hit($throttleKey, 60);
+ 
+         $status = Password::reset(
+             [
