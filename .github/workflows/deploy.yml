@@ -55,18 +55,18 @@ jobs:
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           umask 077
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/cinelist_deploy
-          chmod 600 ~/.ssh/cinelist_deploy
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/cinelist
+          chmod 600 ~/.ssh/cinelist
 
-      - name: Synchroniser les fichiers dans /var/www/CineList
+      - name: Synchroniser les fichiers dans /var/www/html/CineList
         if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
         run: |
           : "${SSH_HOST:?Définis le secret SSH_HOST}"
           SSH_USER=cinelist
-          APP_DIR=/var/www/CineList
-          SSH_OPTIONS="-i $HOME/.ssh/cinelist_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22"
+          APP_DIR=/var/www/html/CineList
+          SSH_OPTIONS="-i $HOME/.ssh/cinelist -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p 22"
 
           ssh $SSH_OPTIONS "$SSH_USER@$SSH_HOST" "mkdir -p '$APP_DIR' && test -w '$APP_DIR'"
 
@@ -92,11 +92,11 @@ jobs:
         run: |
           : "${SSH_HOST:?Définis le secret SSH_HOST}"
           SSH_USER=cinelist
-          SSH_OPTIONS="-i $HOME/.ssh/cinelist_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22"
+          SSH_OPTIONS="-i $HOME/.ssh/cinelist -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p 22"
 
           ssh $SSH_OPTIONS "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
-          APP_DIR=/var/www/CineList
+          APP_DIR=/var/www/html/CineList
           APP_URL=https://cinelist.dorianvericel.fr
           PHP_BIN=php
 
@@ -178,11 +178,11 @@ jobs:
             exit 1
           fi
 
-          if ! grep -R -Eq '^[[:space:]]*DocumentRoot[[:space:]]+/var/www/CineList/public([[:space:]]|$)' /etc/apache2/sites-enabled 2>/dev/null; then
-            echo "Le vhost Apache ne semble pas pointer vers /var/www/CineList/public ; anciens dossiers conservés." >&2
+          if ! grep -R -Eq '^[[:space:]]*DocumentRoot[[:space:]]+/var/www/html/CineList/public([[:space:]]|$)' /etc/apache2/sites-enabled 2>/dev/null; then
+            echo "Le vhost Apache ne semble pas pointer vers /var/www/html/CineList/public ; anciens dossiers conservés." >&2
             exit 1
           fi
-          if grep -R -Eq '^[[:space:]]*DocumentRoot[[:space:]]+/var/www/CineList/current/public([[:space:]]|$)' /etc/apache2/sites-enabled 2>/dev/null; then
+          if grep -R -Eq '^[[:space:]]*DocumentRoot[[:space:]]+/var/www/html/CineList/current/public([[:space:]]|$)' /etc/apache2/sites-enabled 2>/dev/null; then
             echo "Un vhost Apache pointe encore vers /current/public ; anciens dossiers conservés." >&2
             exit 1
           fi
