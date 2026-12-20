@@ -1,0 +1,245 @@
+name: CI et déploiement CinéList
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cinelist-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v6
+
+      - name: Installer PHP 8.4 et les extensions
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: curl, dom, fileinfo, intl, mbstring, pdo_sqlite, sqlite3, xml, zip
+          coverage: none
+
+      - name: Valider Composer
+        run: composer validate --strict
+
+      - name: Installer les dépendances PHP pour les tests
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Préparer l'environnement de test
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Lancer les tests
+        run: composer test
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Compiler les assets
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Installer les dépendances PHP de production
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress
+
+      - name: Préparer la clé SSH de déploiement
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          : "${SSH_PRIVATE_KEY:?Définis le secret SSH_PRIVATE_KEY}"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          umask 077
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/cinelist_deploy
+          chmod 600 ~/.ssh/cinelist_deploy
+
+      - name: Ajouter la clé d'hôte SSH
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+        run: |
+          : "${SSH_HOST:?Définis le secret SSH_HOST}"
+          SSH_PORT="${SSH_PORT:-22}"
+          [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] || exit 1
+          (( SSH_PORT >= 1 && SSH_PORT <= 65535 )) || exit 1
+          ssh-keyscan -T 10 -p "$SSH_PORT" -H "$SSH_HOST" > ~/.ssh/known_hosts
+          test -s ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Préparer une nouvelle version isolée
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          APP_BASE: ${{ vars.APP_BASE }}
+          RELEASE_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          : "${SSH_HOST:?Définis le secret SSH_HOST}"
+          : "${SSH_USER:?Définis le secret SSH_USER}"
+          : "${APP_BASE:?Définis la variable APP_BASE}"
+          [[ "$APP_BASE" =~ ^/var/www/[A-Za-z0-9._-]+$ ]] || {
+            echo "APP_BASE doit être un dossier dédié sous /var/www, par exemple /var/www/cinelist"
+            exit 1
+          }
+          [[ "$RELEASE_ID" =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || exit 1
+          SSH_PORT="${SSH_PORT:-22}"
+          ssh -i "$HOME/.ssh/cinelist_deploy" -o IdentitiesOnly=yes -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "mkdir -p '$APP_BASE/releases/$RELEASE_ID'"
+
+      - name: Envoyer les fichiers vers la nouvelle version
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          APP_BASE: ${{ vars.APP_BASE }}
+          RELEASE_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          : "${SSH_HOST:?Définis le secret SSH_HOST}"
+          : "${SSH_USER:?Définis le secret SSH_USER}"
+          : "${APP_BASE:?Définis la variable APP_BASE}"
+          [[ "$APP_BASE" =~ ^/var/www/[A-Za-z0-9._-]+$ ]] || exit 1
+          [[ "$RELEASE_ID" =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || exit 1
+          SSH_PORT="${SSH_PORT:-22}"
+          rsync -az --delete \
+            --exclude='/.git/' \
+            --exclude='/.github/' \
+            --exclude='/.env' \
+            --exclude='/node_modules/***' \
+            --exclude='/storage/***' \
+            --exclude='/public/hot' \
+            --exclude='/database/*.sqlite' \
+            -e "ssh -i $HOME/.ssh/cinelist_deploy -o IdentitiesOnly=yes -p ${SSH_PORT}" \
+            ./ "${SSH_USER}@${SSH_HOST}:${APP_BASE}/releases/${RELEASE_ID}/"
+
+      - name: Migrer, basculer le lien et vérifier le site
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          APP_BASE: ${{ vars.APP_BASE }}
+          APP_URL: ${{ vars.APP_URL }}
+          PHP_BIN: ${{ vars.PHP_BIN }}
+          RELEASE_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          : "${SSH_HOST:?Définis le secret SSH_HOST}"
+          : "${SSH_USER:?Définis le secret SSH_USER}"
+          : "${APP_BASE:?Définis la variable APP_BASE}"
+          : "${APP_URL:?Définis la variable APP_URL, sans slash final}"
+          [[ "$APP_BASE" =~ ^/var/www/[A-Za-z0-9._-]+$ ]] || exit 1
+          [[ "$APP_URL" =~ ^https://[A-Za-z0-9.-]+$ ]] || exit 1
+          [[ "$RELEASE_ID" =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || exit 1
+          SSH_PORT="${SSH_PORT:-22}"
+          PHP_BIN="${PHP_BIN:-php}"
+          [[ "$PHP_BIN" =~ ^[A-Za-z0-9._/-]+$ ]] || exit 1
+          ssh -i "$HOME/.ssh/cinelist_deploy" -o IdentitiesOnly=yes -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "bash -s -- '$APP_BASE' '$RELEASE_ID' '$PHP_BIN' '$APP_URL'" <<'REMOTE'
+          set -euo pipefail
+          APP_BASE="$1"
+          RELEASE_ID="$2"
+          PHP_BIN="$3"
+          APP_URL="$4"
+          RELEASE_DIR="$APP_BASE/releases/$RELEASE_ID"
+          SHARED_DIR="$APP_BASE/shared"
+
+          cd "$RELEASE_DIR"
+          mkdir -p "$SHARED_DIR/database" \
+            "$SHARED_DIR/storage/app/public" \
+            "$SHARED_DIR/storage/app/private" \
+            "$SHARED_DIR/storage/logs"
+
+          if [ ! -f "$SHARED_DIR/.env" ]; then
+            cp .env.example "$SHARED_DIR/.env"
+            chgrp www-data "$SHARED_DIR/.env"
+            chmod 640 "$SHARED_DIR/.env"
+            echo "Modifie $SHARED_DIR/.env, génère APP_KEY, puis relance le déploiement." >&2
+            exit 1
+          fi
+
+          for REQUIRED in \
+            "APP_ENV=production" \
+            "APP_DEBUG=false" \
+            "APP_URL=$APP_URL" \
+            "DB_CONNECTION=sqlite" \
+            "DB_DATABASE=$SHARED_DIR/database/cinelist.sqlite"; do
+            grep -Fqx "$REQUIRED" "$SHARED_DIR/.env" || {
+              echo "Configuration de production manquante ou incorrecte : $REQUIRED" >&2
+              exit 1
+            }
+          done
+          grep -Eq '^APP_KEY=base64:.{40,}$' "$SHARED_DIR/.env" || {
+            echo "APP_KEY doit être générée avant le déploiement." >&2
+            exit 1
+          }
+
+          touch "$SHARED_DIR/database/cinelist.sqlite"
+          chgrp www-data "$SHARED_DIR/database/cinelist.sqlite"
+          chmod 660 "$SHARED_DIR/database/cinelist.sqlite"
+          chgrp -R www-data "$SHARED_DIR/storage" "$SHARED_DIR/database"
+          chmod -R g+rwX "$SHARED_DIR/storage" "$SHARED_DIR/database"
+          find "$SHARED_DIR/storage" "$SHARED_DIR/database" -type d -exec chmod g+s {} +
+
+          ln -sfn "$SHARED_DIR/.env" .env
+          mkdir -p storage/app storage/framework/cache/data \
+            storage/framework/sessions storage/framework/views \
+            storage/framework/testing bootstrap/cache
+          ln -sfn "$SHARED_DIR/storage/app/public" storage/app/public
+          ln -sfn "$SHARED_DIR/storage/app/private" storage/app/private
+          ln -sfn "$SHARED_DIR/storage/logs" storage/logs
+          chgrp -R www-data "$RELEASE_DIR"
+          chmod -R g+rX "$RELEASE_DIR"
+          chgrp -R www-data storage bootstrap/cache
+          chmod -R g+rwX storage bootstrap/cache
+          find storage bootstrap/cache -type d -exec chmod g+s {} +
+
+          "$PHP_BIN" -r 'if (PHP_VERSION_ID < 80400) { fwrite(STDERR, "PHP 8.4+ est requis\n"); exit(1); }'
+          "$PHP_BIN" artisan migrate --force
+          "$PHP_BIN" artisan optimize
+
+          OLD_TARGET="$(readlink "$APP_BASE/current" 2>/dev/null || true)"
+          ln -sfn "$RELEASE_DIR" "$APP_BASE/current.next"
+          mv -Tf "$APP_BASE/current.next" "$APP_BASE/current"
+
+          DOMAIN="${APP_URL#https://}"
+          READY=0
+          for ATTEMPT in $(seq 1 10); do
+            if curl --fail --silent --show-error --max-time 8 \
+              --resolve "${DOMAIN}:443:127.0.0.1" "${APP_URL}/up" >/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$READY" -ne 1 ]; then
+            echo "Le health check a échoué ; retour à la version précédente." >&2
+            if [ -n "$OLD_TARGET" ]; then
+              ln -sfn "$OLD_TARGET" "$APP_BASE/current.rollback"
+              mv -Tf "$APP_BASE/current.rollback" "$APP_BASE/current"
+            else
+              rm -f "$APP_BASE/current"
+            fi
+            exit 1
+          fi
+
+          "$PHP_BIN" artisan queue:restart
+          REMOTE
