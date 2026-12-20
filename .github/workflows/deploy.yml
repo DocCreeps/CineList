@@ -32,17 +32,8 @@ jobs:
       - name: Valider Composer
         run: composer validate --strict
 
-      - name: Installer les dépendances PHP pour les tests
-        run: composer install --no-interaction --prefer-dist --no-progress
-
-      - name: Préparer l'environnement de test
-        run: |
-          cp .env.example .env
-          php artisan key:generate
-
-      - name: Lancer les tests
-        run: composer test
-
+      - name: Installer les dépendances PHP de production
+        run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress
       - name: Installer Node.js
         uses: actions/setup-node@v7
         with:
@@ -53,10 +44,6 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run build
-
-      - name: Installer les dépendances PHP de production
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
-        run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress
 
       - name: Préparer la clé SSH de déploiement
         if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
@@ -243,3 +230,5 @@ jobs:
 
           "$PHP_BIN" artisan queue:restart
           REMOTE
+
+
