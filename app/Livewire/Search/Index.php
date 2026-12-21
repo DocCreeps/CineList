@@ -5,29 +5,56 @@ namespace App\Livewire\Search;
 use App\Livewire\Concerns\InteractsWithMovies;
 use App\Models\WatchlistItem;
 use App\Services\TmdbClient;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 class Index extends Component
 {
     use InteractsWithMovies;
 
+    #[Url]
     public string $queryTitle = '';
+
+    #[Url]
     public string $queryDirector = '';
+
+    #[Url]
     public string $queryActor = '';
+
+    #[Url]
     public string $queryStudio = '';
 
     /** Champ réellement envoyé à TMDB ; les autres champs remplis affinent les résultats en local. */
     public string $searchMode = 'title';
 
+    #[Url]
     public ?int $minYear = null;
 
     public bool $hasSearched = false;
     public ?string $searchError = null;
 
+    #[Url]
     public string $roleFilter = 'all';
     public int $page = 1;
+    public ?string $searchResultsCacheKey = null;
+    public bool $paginateRemotePages = false;
+    public int $remoteTotalPages = 1;
+    public int $remoteTotalResults = 0;
     private const PER_PAGE = 18;
+
+    public function mount(): void
+    {
+        // Les critères sont dans l'URL : relancer la recherche à l'arrivée permet de retrouver
+        // ses résultats après un retour navigateur ou l'ouverture d'un lien partagé.
+        $mode = $this->primaryMode();
+        if ($mode !== null) {
+            $this->searchMode = $mode;
+            $this->performSearch();
+        }
+    }
 
     public function updatedQueryTitle(): void
     {
@@ -69,15 +96,49 @@ class Index extends Component
 
         if ($mode === null) {
             $this->results = [];
+            $this->discardSearchResultsCache();
             $this->hasSearched = false;
             $this->searchError = null;
             $this->searchMode = 'title';
             $this->page = 1;
+            $this->paginateRemotePages = false;
+            $this->remoteTotalPages = 1;
+            $this->remoteTotalResults = 0;
             return;
         }
 
         $this->searchMode = $mode;
         $this->performSearch();
+    }
+
+    /** Retire un des champs de recherche sans effacer les autres critères. */
+    public function removeQuery(string $field): void
+    {
+        abort_unless(in_array($field, ['title', 'director', 'actor', 'studio'], true), 422);
+
+        match ($field) {
+            'title' => $this->queryTitle = '',
+            'director' => $this->queryDirector = '',
+            'actor' => $this->queryActor = '',
+            'studio' => $this->queryStudio = '',
+        };
+
+        $this->refreshSearch();
+    }
+
+    public function clearMinimumYear(): void
+    {
+        $this->minYear = null;
+        if ($this->hasSearched) {
+            $this->performSearch();
+        }
+    }
+
+    public function clearRoleFilter(): void
+    {
+        $this->roleFilter = 'all';
+        $this->page = 1;
+        $this->syncVisibleResults();
     }
 
     private function primaryMode(): ?string
@@ -113,7 +174,7 @@ class Index extends Component
         return $entries;
     }
 
-    private function performSearch(): void
+    private function performSearch(int $requestedPage = 1): void
     {
         // Garde-fou serveur : le debounce côté navigateur ne suffit pas — chaque frappe déclenche
         // une requête Livewire, et une saisie rapide génère des clés de cache TMDB distinctes
@@ -123,6 +184,7 @@ class Index extends Component
 
         if (RateLimiter::tooManyAttempts($throttleKey, 30)) {
             $this->searchError = 'Trop de recherches en peu de temps, ralentissez un peu.';
+            $this->hasSearched = true;
 
             return;
         }
@@ -130,12 +192,34 @@ class Index extends Component
         RateLimiter::hit($throttleKey, 60);
 
         $query = $this->currentQuery();
-        $response = app(TmdbClient::class)->searchFilms($query, $this->searchMode, $this->minYear);
+        // Les recherches simples affichent tout de suite les champs déjà renvoyés par TMDB.
+        // Les détails par film ne sont nécessaires que pour appliquer des critères combinés.
+        $needsLocalDetails = count($this->activeQueries()) > 1;
+        $this->paginateRemotePages = ! $needsLocalDetails
+            && ($this->searchMode === 'studio' || ($this->searchMode === 'title' && ! $this->minYear));
+        $response = app(TmdbClient::class)->searchFilms(
+            $query,
+            $this->searchMode,
+            $this->minYear,
+            $needsLocalDetails,
+            $this->paginateRemotePages ? $requestedPage : 1,
+        );
 
-        $this->results = $response['results'];
+        $this->results = [];
+        $this->discardSearchResultsCache();
         $this->searchError = $response['error'];
         $this->hasSearched = true;
-        $this->page = 1;
+        $this->remoteTotalPages = max(1, (int) ($response['total_pages'] ?? 1));
+        $this->remoteTotalResults = max(0, (int) ($response['total_results'] ?? count($response['results'])));
+        $this->page = $this->paginateRemotePages
+            ? min(max(1, $requestedPage), $this->remoteTotalPages)
+            : 1;
+
+        if (! empty($response['results'])) {
+            $this->searchResultsCacheKey = 'tmdb.search.state.'.auth()->id().'.'.Str::uuid();
+            Cache::put($this->searchResultsCacheKey, $response['results'], now()->addHours(6));
+            $this->syncVisibleResults();
+        }
     }
 
     public function setRoleFilter(string $filter): void
@@ -143,11 +227,80 @@ class Index extends Component
         abort_unless(in_array($filter, ['all', 'acting', 'voice'], true), 422);
         $this->roleFilter = $filter;
         $this->page = 1;
+        $this->syncVisibleResults();
     }
 
     public function goToPage(int $page): void
     {
+        if ($this->paginateRemotePages) {
+            $page = min(max(1, $page), $this->remoteTotalPages);
+            if ($page !== $this->page) {
+                $this->performSearch($page);
+            }
+
+            return;
+        }
+
         $this->page = max(1, $page);
+        $this->syncVisibleResults();
+    }
+
+    public function retrySearch(): void
+    {
+        $mode = $this->primaryMode();
+        if ($mode === null) {
+            return;
+        }
+
+        $this->searchMode = $mode;
+        $this->performSearch($this->page);
+    }
+
+    /**
+     * La filmographie complète reste côté serveur. Seule la page visible est conservée dans
+     * l'état Livewire, pour que chaque clic (notamment l'ouverture d'une fiche) n'envoie pas
+     * toute la liste dans le corps POST.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function allSearchResults(): array
+    {
+        if ($this->searchResultsCacheKey) {
+            $cached = Cache::get($this->searchResultsCacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        }
+
+        return $this->results;
+    }
+
+    private function discardSearchResultsCache(): void
+    {
+        if ($this->searchResultsCacheKey) {
+            Cache::forget($this->searchResultsCacheKey);
+        }
+
+        $this->searchResultsCacheKey = null;
+    }
+
+    private function syncVisibleResults(): void
+    {
+        $filtered = $this->filteredResults();
+        $totalPages = $this->paginateRemotePages
+            ? $this->remoteTotalPages
+            : max(1, (int) ceil(count($filtered) / self::PER_PAGE));
+        $this->page = min($this->page, $totalPages);
+        $visible = $this->paginateRemotePages
+            ? $filtered
+            : array_slice($filtered, ($this->page - 1) * self::PER_PAGE, self::PER_PAGE);
+
+        // Les descriptions ne sont pas nécessaires sur les cartes de recherche. Elles sont
+        // chargées dans la fiche du film, et les exclure garde l'état Livewire léger.
+        $this->results = array_map(fn ($movie) => array_intersect_key($movie, array_flip([
+            'tmdb_id', 'title', 'year', 'release_date', 'poster_url', 'type', 'tmdb_rating',
+            'director', 'actors', 'studio',
+        ])), $visible);
     }
 
     /**
@@ -157,7 +310,7 @@ class Index extends Component
      */
     private function filteredResults(): array
     {
-        $results = collect($this->results);
+        $results = collect($this->allSearchResults());
 
         if ($this->searchMode !== 'title' && mb_strlen(trim($this->queryTitle)) >= 2) {
             $needle = mb_strtolower(trim($this->queryTitle));
@@ -193,25 +346,35 @@ class Index extends Component
         $this->queryDirector = '';
         $this->queryActor = '';
         $this->queryStudio = '';
+        $this->minYear = null;
         $this->results = [];
+        $this->discardSearchResultsCache();
         $this->hasSearched = false;
         $this->searchError = null;
         $this->roleFilter = 'all';
         $this->page = 1;
+        $this->paginateRemotePages = false;
+        $this->remoteTotalPages = 1;
+        $this->remoteTotalResults = 0;
     }
 
     public function with(): array
     {
         $filtered = $this->filteredResults();
-        $totalPages = max(1, (int) ceil(count($filtered) / self::PER_PAGE));
+        $totalPages = $this->paginateRemotePages
+            ? $this->remoteTotalPages
+            : max(1, (int) ceil(count($filtered) / self::PER_PAGE));
+        $resultsTotal = $this->paginateRemotePages ? $this->remoteTotalResults : count($filtered);
         $this->page = min($this->page, $totalPages);
-        $pageResults = array_slice($filtered, ($this->page - 1) * self::PER_PAGE, self::PER_PAGE);
+        $pageResults = $this->paginateRemotePages
+            ? $filtered
+            : array_slice($filtered, ($this->page - 1) * self::PER_PAGE, self::PER_PAGE);
 
         $roleCounts = null;
         if ($this->searchMode === 'actor') {
             $roleCounts = [
-                'acting' => collect($this->results)->filter(fn($m) => empty($m['is_voice']))->count(),
-                'voice' => collect($this->results)->filter(fn($m) => !empty($m['is_voice']))->count(),
+                'acting' => collect($this->allSearchResults())->filter(fn($m) => empty($m['is_voice']))->count(),
+                'voice' => collect($this->allSearchResults())->filter(fn($m) => !empty($m['is_voice']))->count(),
             ];
         }
 
@@ -221,7 +384,7 @@ class Index extends Component
 
         return [
             'pageResults' => $pageResults,
-            'resultsTotal' => count($filtered),
+            'resultsTotal' => $resultsTotal,
             'totalPages' => $totalPages,
             'roleCounts' => $roleCounts,
             'inList' => $inList,

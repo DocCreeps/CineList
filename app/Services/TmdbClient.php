@@ -9,8 +9,9 @@ use Illuminate\Support\Carbon;
 
 /**
  * Point d'entrée unique vers TMDB pour le reste de l'application (composants Livewire, actions,
- * commandes artisan) : la signature publique de cette classe ne change pas, seule son
- * implémentation est désormais déléguée à des collaborateurs spécialisés sous App\Services\Tmdb :
+ * commandes artisan) : les méthodes historiques restent les points d'entrée, avec des options
+ * facultatives pour les parcours de recherche paginés et enrichis. L'implémentation est déléguée
+ * à des collaborateurs spécialisés sous App\Services\Tmdb :
  *  - MovieSearch      : recherche par titre, réalisateur, acteur ou studio ;
  *  - ReleaseCalendar  : sorties en salles françaises (page « À venir », date de sortie d'un film) ;
  *  - MovieDetails     : fiche complète, casting, films similaires, saga, plateformes de streaming.
@@ -28,11 +29,11 @@ class TmdbClient
     ) {}
 
     /**
-     * @return array{results: array<int, array<string, mixed>>, error: ?string}
+     * @return array{results: array<int, array<string, mixed>>, total_pages: int, total_results: int, error: ?string}
      */
-    public function searchFilms(string $query, string $mode = 'title', ?int $minYear = null): array
+    public function searchFilms(string $query, string $mode = 'title', ?int $minYear = null, bool $enrichDetails = false, int $page = 1): array
     {
-        return $this->search->search($query, $mode, $minYear);
+        return $this->search->search($query, $mode, $minYear, $enrichDetails, $page);
     }
 
     /**

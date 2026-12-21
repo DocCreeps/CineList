@@ -56,7 +56,7 @@
     >
         {{-- Sélecteur de mois --}}
         <div class="flex items-center gap-2">
-            <button type="button" x-on:click="go(i - 1)" x-bind:disabled="i === 0" aria-label="Mois précédent" class="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-500 transition disabled:opacity-30 {{ $theme['arrow'] }}">
+            <button type="button" x-on:click="go(i - 1)" x-bind:disabled="i === 0" aria-label="Mois précédent" class="grid h-10 w-10 shrink-0 place-items-center rounded-full text-zinc-500 transition disabled:opacity-30 {{ $theme['arrow'] }}">
                 <svg viewBox="0 0 20 20" fill="currentColor" class="h-5 w-5" aria-hidden="true"><path fill-rule="evenodd" d="M12.79 5.23a.75.75 0 0 1-.02 1.06L8.832 10l3.938 3.71a.75.75 0 1 1-1.04 1.08l-4.5-4.25a.75.75 0 0 1 0-1.08l4.5-4.25a.75.75 0 0 1 1.06.02Z" clip-rule="evenodd" /></svg>
             </button>
 
@@ -69,12 +69,12 @@
                     x-on:click="go({{ $loop->index }})"
                     x-bind:aria-selected="i === {{ $loop->index }} ? 'true' : 'false'"
                     x-bind:class="i === {{ $loop->index }} ? '{{ $theme['chipOn'] }}' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200'"
-                    class="shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition"
+                    class="min-h-10 shrink-0 rounded-full px-3.5 py-2 text-xs font-bold transition"
                 >{{ $month }} <span class="opacity-60">· {{ $group->count() }}</span></button>
                 @endforeach
             </div>
 
-            <button type="button" x-on:click="go(i + 1)" x-bind:disabled="i === count - 1" aria-label="Mois suivant" class="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-500 transition disabled:opacity-30 {{ $theme['arrow'] }}">
+            <button type="button" x-on:click="go(i + 1)" x-bind:disabled="i === count - 1" aria-label="Mois suivant" class="grid h-10 w-10 shrink-0 place-items-center rounded-full text-zinc-500 transition disabled:opacity-30 {{ $theme['arrow'] }}">
                 <svg viewBox="0 0 20 20" fill="currentColor" class="h-5 w-5" aria-hidden="true"><path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 0 1 .02-1.06L11.168 10 7.23 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.06-.02Z" clip-rule="evenodd" /></svg>
             </button>
         </div>

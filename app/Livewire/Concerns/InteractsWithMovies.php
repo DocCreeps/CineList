@@ -11,6 +11,7 @@ use App\Services\TmdbClient;
 use App\Support\Movies\ReleaseWindow;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 
 /**
  * Comportement partagé par toutes les pages qui listent des films TMDB (résultats
@@ -26,113 +27,156 @@ trait InteractsWithMovies
 
     public ?array $selectedMovie = null;
     public bool $showModal = false;
+    public bool $isLoadingMovieDetails = false;
+    public bool $isLoadingMovieExtras = false;
+    public bool $movieDetailsError = false;
+    public ?string $movieDetailsLoadedFor = null;
+    public ?string $movieExtrasLoadedFor = null;
+
+    /** IDs d’ajouts récents que l’utilisateur peut encore annuler depuis un toast. */
+    #[Locked]
+    public array $undoableAddedItems = [];
 
     /** Panneau « Casting complet » ouvert par-dessus la modale de détails. */
     public bool $showCast = false;
 
-    /**
-     * Ouvre la modale de résumé. Un film déjà dans la watchlist a tout en local (aucune requête
-     * nécessaire) sauf la bande-annonce, les films similaires et la saga, qui ne sont pas
-     * persistés et sont toujours récupérés en direct (chacun mis en cache par TmdbClient : les
-     * réouvertures sont donc gratuites). Un film pas encore ajouté est entièrement récupéré
-     * auprès de TMDB, avec la liste $results courante en repli d'affichage uniquement.
-     */
-    public function showDetails(string $tmdbId, TmdbClient $tmdb): void
+    /** Ouvre d'abord la fiche avec les informations déjà présentes dans la liste ou la watchlist. */
+    public function showDetails(string $tmdbId): void
     {
         // Un identifiant TMDB est toujours numérique ; rejette toute autre valeur avant de
         // l'interpoler dans l'URL de l'API et dans les clés de cache (voir TmdbClient).
         abort_unless(ctype_digit($tmdbId), 422);
 
-        // Garde-fou serveur : une ouverture peut déclencher jusqu'à quatre appels TMDB (fiche,
-        // films similaires, plateformes, casting). 40 ouvertures/minute par membre, très
-        // au-dessus d'un usage réel, protège la clé API d'une boucle de clics automatisée.
-        $throttleKey = 'movie-details:'.auth()->id();
+        $this->showCast = false;
+        $item = WatchlistItem::whereTmdbId($tmdbId)->first();
+        $fallback = collect($this->results)->firstWhere('tmdb_id', $tmdbId);
 
-        if (RateLimiter::tooManyAttempts($throttleKey, 40)) {
-            $this->dispatch('toast', message: 'Trop de requêtes en peu de temps, patientez une minute.', type: 'error');
+        $this->selectedMovie = [
+            'tmdb_id' => $tmdbId,
+            'title' => $item?->title ?? $fallback['title'] ?? 'Chargement…',
+            'year' => $item?->year ?? $fallback['year'] ?? null,
+            'poster_url' => $item?->poster_url ?? $fallback['poster_url'] ?? null,
+            'director' => $item?->director ?? $fallback['director'] ?? null,
+            'actors' => $item?->actors ?? $fallback['actors'] ?? null,
+            'studio' => $item?->studio ?? $fallback['studio'] ?? null,
+            'plot' => $item?->plot ?? $fallback['plot'] ?? null,
+            'genre' => $item?->genre,
+            'runtime' => $item?->runtime,
+            'tmdb_rating' => $item?->tmdb_rating ?? $fallback['tmdb_rating'] ?? null,
+            'trailer_key' => null,
+            'trailer_lang' => null,
+            'similar' => [],
+            'collection' => null,
+            'watch_providers' => ['link' => null, 'flatrate' => [], 'rent' => [], 'buy' => []],
+            ...$this->extraDetails(null),
+            'release_date' => $fallback['release_date'] ?? null,
+            'item_id' => $item?->id,
+            'note' => $item?->note,
+            'status' => $item?->status?->value,
+            'personal_rating' => $item?->personal_rating,
+            'watch_count' => $item?->watch_count,
+            'first_watched_source' => $item?->first_watched_source?->value,
+        ];
 
+        $this->movieDetailsLoadedFor = null;
+        $this->movieExtrasLoadedFor = null;
+        $this->movieDetailsError = false;
+        $this->isLoadingMovieDetails = true;
+        $this->isLoadingMovieExtras = true;
+        $this->showModal = true;
+    }
+
+    /** Charge les informations principales après l'affichage du cadre de la fiche. */
+    public function loadMovieDetails(TmdbClient $tmdb): void
+    {
+        if (! $this->showModal || empty($this->selectedMovie['tmdb_id'])) {
             return;
         }
 
+        $tmdbId = (string) $this->selectedMovie['tmdb_id'];
+        abort_unless(ctype_digit($tmdbId), 422);
+        if ($this->movieDetailsLoadedFor === $tmdbId || ! $this->isLoadingMovieDetails) {
+            return;
+        }
+
+        // Garde-fou serveur contre les ouvertures automatisées de fiches.
+        $throttleKey = 'movie-details:'.auth()->id();
+        if (RateLimiter::tooManyAttempts($throttleKey, 40)) {
+            $this->isLoadingMovieDetails = false;
+            $this->isLoadingMovieExtras = false;
+            $this->movieDetailsError = true;
+            $this->dispatch('toast', message: 'Trop de requêtes en peu de temps, patientez une minute.', type: 'error');
+            return;
+        }
         RateLimiter::hit($throttleKey, 60);
 
-        $this->showCast = false;
-
         $fetched = $tmdb->find($tmdbId);
-        $similar = $fetched ? $tmdb->similarFilms($tmdbId) : [];
-        $providers = $tmdb->watchProviders($tmdbId);
-        $collection = ($fetched && !empty($fetched['collection_id']))
-            ? ['id' => $fetched['collection_id'], 'name' => $fetched['collection_name']]
-            : null;
-
-        $item = WatchlistItem::whereTmdbId($tmdbId)->first();
-        if ($item) {
+        if ($fetched) {
+            $this->movieDetailsError = false;
             $this->selectedMovie = [
-                'tmdb_id' => $tmdbId,
-                'title' => $item->title,
-                'year' => $item->year,
-                'poster_url' => $item->poster_url,
-                'director' => $item->director,
-                'actors' => $item->actors,
-                'studio' => $item->studio ?: ($fetched['studio'] ?? null),
-                ...$this->extraDetails($fetched),
-                'plot' => $item->plot,
-                'genre' => $item->genre,
-                'runtime' => $item->runtime,
-                'tmdb_rating' => $item->tmdb_rating,
+                ...$this->selectedMovie,
+                'title' => $fetched['title'] ?? $this->selectedMovie['title'],
+                'year' => $fetched['year'] ?? $this->selectedMovie['year'],
+                'poster_url' => $fetched['poster_url'] ?? $this->selectedMovie['poster_url'],
+                'director' => $this->selectedMovie['director'] ?? $fetched['director'] ?? null,
+                'actors' => $this->selectedMovie['actors'] ?? $fetched['actors'] ?? null,
+                'studio' => $this->selectedMovie['studio'] ?? $fetched['studio'] ?? null,
+                'plot' => $this->selectedMovie['plot'] ?? $fetched['plot'] ?? null,
+                'genre' => $this->selectedMovie['genre'] ?? $fetched['genre'] ?? null,
+                'runtime' => $this->selectedMovie['runtime'] ?? $fetched['runtime'] ?? null,
+                'tmdb_rating' => $this->selectedMovie['tmdb_rating'] ?? $fetched['tmdb_rating'] ?? null,
                 'trailer_key' => $fetched['trailer_key'] ?? null,
                 'trailer_lang' => $fetched['trailer_lang'] ?? null,
-                'similar' => $similar,
-                'collection' => $collection,
-                'watch_providers' => $providers,
-                // Présent uniquement pour les films déjà dans la watchlist — utilisé par la modale
-                // pour afficher le champ "note" en texte libre, qui n'a pas d'autre interface.
-                'item_id' => $item->id,
-                'note' => $item->note,
-                'status' => $item->status->value,
-                'personal_rating' => $item->personal_rating,
-                'watch_count' => $item->watch_count,
-                // Toujours présente pour éviter une clé indéfinie côté Blade ; setStatus() la met
-                // à jour ensuite (à l'ouverture, seule sa valeur compte, pas son absence).
-                'first_watched_source' => $item->first_watched_source?->value,
+                ...$this->extraDetails($fetched),
+                'collection' => ! empty($fetched['collection_id'])
+                    ? ['id' => $fetched['collection_id'], 'name' => $fetched['collection_name']]
+                    : null,
             ];
-            $this->showModal = true;
+        } else {
+            $this->movieDetailsError = true;
+            if (empty($this->selectedMovie['title']) || $this->selectedMovie['title'] === 'Chargement…') {
+                $this->selectedMovie['title'] = 'Fiche indisponible';
+            }
+        }
+
+        $this->movieDetailsLoadedFor = $tmdbId;
+        $this->isLoadingMovieDetails = false;
+        $this->dispatch('movie-main-details-loaded', tmdbId: $tmdbId);
+    }
+
+    /** Relance le chargement TMDB en gardant l'aperçu déjà affiché dans la fiche. */
+    public function retryMovieDetails(TmdbClient $tmdb): void
+    {
+        if (! $this->showModal || empty($this->selectedMovie['tmdb_id'])) {
             return;
         }
 
-        $fallback = collect($this->results)->firstWhere('tmdb_id', $tmdbId);
-        if (! $fetched && ! $fallback) {
-            $this->dispatch('toast', message: 'Détails indisponibles pour ce film.', type: 'error');
+        $this->movieDetailsLoadedFor = null;
+        $this->movieDetailsError = false;
+        $this->isLoadingMovieDetails = true;
+        $this->loadMovieDetails($tmdb);
+    }
+
+    /** Charge recommandations et plateformes après l'affichage des détails principaux. */
+    public function loadMovieExtras(TmdbClient $tmdb): void
+    {
+        if (! $this->showModal || empty($this->selectedMovie['tmdb_id'])) {
+            return;
+        }
+
+        $tmdbId = (string) $this->selectedMovie['tmdb_id'];
+        abort_unless(ctype_digit($tmdbId), 422);
+        if ($this->movieExtrasLoadedFor === $tmdbId || ! $this->isLoadingMovieExtras) {
             return;
         }
 
         $this->selectedMovie = [
-            'tmdb_id' => $tmdbId,
-            'title' => $fetched['title'] ?? $fallback['title'] ?? '',
-            'year' => $fetched['year'] ?? $fallback['year'] ?? null,
-            'poster_url' => $fetched['poster_url'] ?? $fallback['poster_url'] ?? null,
-            'director' => $fetched['director'] ?? $fallback['director'] ?? null,
-            'actors' => $fetched['actors'] ?? $fallback['actors'] ?? null,
-            'studio' => $fetched['studio'] ?? $fallback['studio'] ?? null,
-            ...$this->extraDetails($fetched),
-            'plot' => $fetched['plot'] ?? $fallback['plot'] ?? null,
-            'genre' => $fetched['genre'] ?? null,
-            'runtime' => $fetched['runtime'] ?? null,
-            'tmdb_rating' => $fetched['tmdb_rating'] ?? null,
-            'trailer_key' => $fetched['trailer_key'] ?? null,
-            'trailer_lang' => $fetched['trailer_lang'] ?? null,
-            'similar' => $similar,
-            'collection' => $collection,
-            'watch_providers' => $providers,
-            // Pas encore dans la watchlist : pas d'id, pas de note enregistrée. Le champ
-            // note reste affiché dans la modale mais désactivé tant que le film n'est pas ajouté.
-            'item_id' => null,
-            'note' => null,
-            'status' => null,
-            'personal_rating' => null,
-            'first_watched_source' => null,
+            ...$this->selectedMovie,
+            'similar' => $tmdb->similarFilms($tmdbId),
+            'watch_providers' => $tmdb->watchProviders($tmdbId),
         ];
-        $this->showModal = true;
+        $this->movieExtrasLoadedFor = $tmdbId;
+        $this->isLoadingMovieExtras = false;
     }
 
     /**
@@ -211,6 +255,11 @@ trait InteractsWithMovies
         $this->showModal = false;
         $this->showCast = false;
         $this->selectedMovie = null;
+        $this->isLoadingMovieDetails = false;
+        $this->isLoadingMovieExtras = false;
+        $this->movieDetailsError = false;
+        $this->movieDetailsLoadedFor = null;
+        $this->movieExtrasLoadedFor = null;
     }
 
     /** Ouvre le panneau « Casting complet » du film affiché dans la modale. */
@@ -293,14 +342,14 @@ trait InteractsWithMovies
     }
 
     /** Ouvre la modale d'un film "à voir" tiré au hasard, pour aider à choisir quoi regarder. */
-    public function surpriseMe(TmdbClient $tmdb): void
+    public function surpriseMe(): void
     {
         $item = WatchlistItem::where('status', WatchStatus::ToWatch->value)->inRandomOrder()->first();
         if (! $item) {
             $this->dispatch('toast', message: 'Aucun film "à voir" dans votre liste pour le moment.', type: 'info');
             return;
         }
-        $this->showDetails($item->tmdb_id, $tmdb);
+        $this->showDetails($item->tmdb_id);
     }
 
     /** Délègue à ReleaseWindow ; conservé ici car Blade l'appelle via $this->releaseWindow(...). */
@@ -314,7 +363,79 @@ trait InteractsWithMovies
         abort_unless(ctype_digit($tmdbId), 422);
 
         $result = $action->handle($tmdb, $tmdbId, $source, $status);
-        $this->dispatch('toast', message: $result['message'], type: $result['added'] ? 'success' : 'info');
+        $item = $result['added'] ? WatchlistItem::whereTmdbId($tmdbId)->first() : null;
+
+        if ($result['added'] && $item) {
+            $now = now()->timestamp;
+            $this->undoableAddedItems = array_filter(
+                $this->undoableAddedItems,
+                fn (int $expiresAt): bool => $expiresAt >= $now,
+            );
+            $this->undoableAddedItems[$item->id] = $now + 10;
+
+            $this->dispatch(
+                'toast',
+                message: $result['message'],
+                type: 'success',
+                componentId: $this->getId(),
+                undo: ['method' => 'undoAddedMovie', 'args' => [$item->id]],
+            );
+        } else {
+            $this->dispatch('toast', message: $result['message'], type: $result['added'] ? 'success' : 'info');
+        }
+
+        // Si l'ajout vient de la fiche actuellement ouverte, bascule ses actions vers les
+        // contrôles de statut et de note sans fermer la modale ni recharger le film.
+        if ($item && $this->selectedMovie && ($this->selectedMovie['tmdb_id'] ?? null) === $tmdbId) {
+            $this->movieDetailsError = false;
+            $this->selectedMovie = [
+                ...$this->selectedMovie,
+                'item_id' => $item->id,
+                'note' => $item->note,
+                'status' => $item->status?->value,
+                'personal_rating' => $item->personal_rating,
+                'watch_count' => $item->watch_count,
+                'first_watched_source' => $item->first_watched_source?->value,
+            ];
+        }
+    }
+
+    /** Annule uniquement l'ajout lié au toast encore affiché et appartenant au membre connecté. */
+    public function undoAddedMovie(int $itemId): void
+    {
+        $expiresAt = $this->undoableAddedItems[$itemId] ?? null;
+        if (! $expiresAt || $expiresAt < now()->timestamp) {
+            unset($this->undoableAddedItems[$itemId]);
+            $this->dispatch('toast', message: 'Le délai pour annuler cet ajout est dépassé.', type: 'info');
+
+            return;
+        }
+
+        unset($this->undoableAddedItems[$itemId]);
+        $item = WatchlistItem::find($itemId);
+        if (! $item) {
+            $this->dispatch('toast', message: 'Cet ajout n’est plus disponible à annuler.', type: 'info');
+
+            return;
+        }
+
+        $tmdbId = $item->tmdb_id;
+        $title = $item->title;
+        $item->delete();
+
+        if ($this->selectedMovie && ($this->selectedMovie['tmdb_id'] ?? null) === $tmdbId) {
+            $this->selectedMovie = [
+                ...$this->selectedMovie,
+                'item_id' => null,
+                'note' => null,
+                'status' => null,
+                'personal_rating' => null,
+                'watch_count' => null,
+                'first_watched_source' => null,
+            ];
+        }
+
+        $this->dispatch('toast', message: "Ajout de « {$title} » annulé.", type: 'info');
     }
 
     /**

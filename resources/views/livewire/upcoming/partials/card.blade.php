@@ -35,7 +35,7 @@
     $dateLabel = $releaseDate->copy()->locale('fr')->translatedFormat($releaseDate->year === $today->year ? 'l j F' : 'l j F Y');
 @endphp
 <article wire:key="{{ $keyPrefix }}-{{ $movie['tmdb_id'] }}" @class(['group relative flex gap-3.5 rounded-2xl border p-3 shadow-lg transition', 'border-zinc-800/60 bg-zinc-900/40 opacity-50 grayscale hover:opacity-75 hover:grayscale-0' => $inListStatus, 'border-zinc-800 bg-zinc-900/80 hover:border-amber-500/50 hover:bg-zinc-900' => ! $inListStatus])>
-    <button wire:click="showDetails('{{ $movie['tmdb_id'] }}')" class="relative h-24 w-16 shrink-0 cursor-pointer overflow-hidden rounded-xl bg-zinc-950 focus:outline-none" aria-label="Détails de {{ $movie['title'] }}">
+    <button wire:click="showDetails('{{ $movie['tmdb_id'] }}')" class="relative h-24 w-16 shrink-0 cursor-pointer overflow-hidden rounded-xl bg-zinc-950" aria-label="Ouvrir la fiche de {{ $movie['title'] }}">
         @if($movie['poster_url'])
         <img src="{{ $movie['poster_url'] }}" alt="" class="h-full w-full object-cover transition duration-300 group-hover:scale-105">
         @else
@@ -71,27 +71,27 @@
             <button
                 type="button"
                 x-on:click="$store.confirmModal.open(@js('Marquer « ' . $movie['title'] . ' » comme déjà vu et l\'ajouter à votre liste ?'), $wire, 'add', ['{{ $movie['tmdb_id'] }}', 'streaming', 'watched'])"
-                class="rounded-lg bg-zinc-800/80 border border-zinc-700/60 px-2.5 py-1 text-[11px] font-bold text-zinc-300 transition hover:bg-zinc-700 hover:text-white"
+                class="min-h-10 rounded-lg border border-zinc-700/60 bg-zinc-800/80 px-3 py-2 text-xs font-bold text-zinc-300 transition hover:bg-zinc-700 hover:text-white"
             >Déjà vue</button>
-            <button wire:click="add('{{ $movie['tmdb_id'] }}', 'streaming')" class="rounded-lg bg-violet-950/80 border border-violet-800/60 px-2.5 py-1 text-[11px] font-bold text-violet-300 transition hover:bg-violet-900 hover:text-white">+ Streaming</button>
+            <button wire:click="add('{{ $movie['tmdb_id'] }}', 'streaming')" wire:loading.attr="disabled" wire:target="add" class="min-h-10 rounded-lg border border-violet-800/60 bg-violet-950/80 px-3 py-2 text-xs font-bold text-violet-300 transition hover:bg-violet-900 hover:text-white disabled:cursor-wait disabled:opacity-50">+ Streaming</button>
             <button
                 type="button"
                 x-on:click="$store.confirmModal.open(@js('Ajouter « ' . $movie['title'] . ' » à votre liste « à revoir » ?'), $wire, 'add', ['{{ $movie['tmdb_id'] }}', 'streaming', 'to_rewatch'], { danger: false, confirmLabel: 'Ajouter' })"
-                class="rounded-lg bg-sky-950/80 border border-sky-800/60 px-2.5 py-1 text-[11px] font-bold text-sky-300 transition hover:bg-sky-900 hover:text-white"
+                class="min-h-10 rounded-lg border border-sky-800/60 bg-sky-950/80 px-3 py-2 text-xs font-bold text-sky-300 transition hover:bg-sky-900 hover:text-white"
             >Revoir</button>
             @else
-            <button wire:click="add('{{ $movie['tmdb_id'] }}', 'cinema')" class="rounded-lg bg-amber-950/80 border border-amber-800/60 px-2.5 py-1 text-[11px] font-bold text-amber-400 transition hover:bg-amber-900 hover:text-white">+ Cinéma</button>
+            <button wire:click="add('{{ $movie['tmdb_id'] }}', 'cinema')" wire:loading.attr="disabled" wire:target="add" class="min-h-10 rounded-lg border border-amber-800/60 bg-amber-950/80 px-3 py-2 text-xs font-bold text-amber-400 transition hover:bg-amber-900 hover:text-white disabled:cursor-wait disabled:opacity-50">+ Cinéma</button>
             @if($isOut)
             {{-- Déjà à l'affiche : on a pu le voir en salle, à enregistrer comme tel. --}}
             <button
                 type="button"
                 x-on:click="$store.confirmModal.open(@js('Marquer « ' . $movie['title'] . ' » comme déjà vu au cinéma et l\'ajouter à votre liste ?'), $wire, 'add', ['{{ $movie['tmdb_id'] }}', 'cinema', 'watched'])"
-                class="rounded-lg bg-zinc-800/80 border border-zinc-700/60 px-2.5 py-1 text-[11px] font-bold text-zinc-300 transition hover:bg-zinc-700 hover:text-white"
+                class="min-h-10 rounded-lg border border-zinc-700/60 bg-zinc-800/80 px-3 py-2 text-xs font-bold text-zinc-300 transition hover:bg-zinc-700 hover:text-white"
             >Déjà vue</button>
             @endif
             @if($isOut || $isRerelease)
             {{-- Déjà sorti en salles (ou ressortie d'un vieux film) : il peut aussi se rattraper en streaming. --}}
-            <button wire:click="add('{{ $movie['tmdb_id'] }}', 'streaming')" class="rounded-lg bg-violet-950/80 border border-violet-800/60 px-2.5 py-1 text-[11px] font-bold text-violet-300 transition hover:bg-violet-900 hover:text-white">+ Streaming</button>
+            <button wire:click="add('{{ $movie['tmdb_id'] }}', 'streaming')" wire:loading.attr="disabled" wire:target="add" class="min-h-10 rounded-lg border border-violet-800/60 bg-violet-950/80 px-3 py-2 text-xs font-bold text-violet-300 transition hover:bg-violet-900 hover:text-white disabled:cursor-wait disabled:opacity-50">+ Streaming</button>
             @endif
             @endif
         </div>

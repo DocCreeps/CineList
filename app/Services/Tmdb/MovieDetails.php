@@ -38,7 +38,17 @@ class MovieDetails
             return null;
         }
 
-        return Cache::remember("tmdb.movie.v5.{$tmdbId}", now()->addDay(), function () use ($tmdbId) {
+        $cacheKey = "tmdb.movie.v5.{$tmdbId}";
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        // Les précédentes versions mettaient aussi en cache les échecs (null) pendant 24 h.
+        // Les supprimer permet au bouton « Réessayer » de retenter réellement TMDB.
+        Cache::forget($cacheKey);
+
+        $result = Cache::remember($cacheKey, now()->addDay(), function () use ($tmdbId) {
             try {
                 $response = $this->connector->client()->get("movie/{$tmdbId}", $this->connector->withAuth([
                     'language' => 'fr-FR', // Force le français
@@ -110,6 +120,12 @@ class MovieDetails
                 return null;
             }
         });
+
+        if ($result === null) {
+            Cache::forget($cacheKey);
+        }
+
+        return $result;
     }
 
     /**

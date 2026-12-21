@@ -26,7 +26,7 @@
                 'border-red-900/60 bg-red-950/90 text-red-300': item.type === 'error',
                 'border-zinc-700/80 bg-zinc-900/95 text-zinc-200': item.type === 'info',
             }"
-            role="status"
+            :role="item.type === 'error' ? 'alert' : 'status'"
         >
             <span
                 class="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold"
@@ -41,12 +41,21 @@
                 <span x-show="item.type === 'info'">i</span>
             </span>
 
-            <p class="mt-0.5 flex-1 text-sm font-medium" x-text="item.message"></p>
+            <p class="mt-0.5 min-w-0 flex-1 text-sm font-medium" x-text="item.message"></p>
+
+            <template x-if="item.undo">
+                <button
+                    type="button"
+                    x-on:click="$store.toast.undo(item.id)"
+                    class="min-h-10 shrink-0 rounded-lg border border-current/30 px-3 text-xs font-bold text-current transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                    aria-label="Annuler l’ajout"
+                >Annuler</button>
+            </template>
 
             <button
                 type="button"
                 x-on:click="$store.toast.dismiss(item.id)"
-                class="shrink-0 rounded-lg p-1 text-current/60 transition hover:bg-white/10 hover:text-current"
+                class="grid min-h-10 min-w-10 shrink-0 place-items-center rounded-lg text-current/60 transition hover:bg-white/10 hover:text-current"
                 aria-label="Fermer"
             >
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
