@@ -142,16 +142,16 @@
                 x-on:click="go({{ $index }})"
                 aria-label="Afficher : {{ $slide['label'] }}"
                 x-bind:aria-current="active === {{ $index }} ? 'true' : 'false'"
-                x-bind:class="active === {{ $index }} ? 'w-5 bg-rose-400' : 'w-1.5 bg-zinc-700 hover:bg-zinc-500'"
-                class="h-1.5 rounded-full transition-all duration-300"
-            ></button>
+                x-bind:class="active === {{ $index }} ? 'text-rose-400' : 'text-zinc-700 hover:text-zinc-500'"
+                class="grid h-10 w-10 place-items-center rounded-full transition"
+            ><span x-bind:class="active === {{ $index }} ? 'w-5 bg-rose-400' : 'w-1.5 bg-zinc-700'" class="h-1.5 rounded-full transition-all duration-300"></span></button>
             @endforeach
         </div>
         <div class="flex items-center gap-1">
-            <button type="button" x-on:click="step(-1)" aria-label="Film précédent" class="grid h-6 w-6 place-items-center rounded-full text-zinc-500 transition hover:bg-rose-900/40 hover:text-rose-300">
+            <button type="button" x-on:click="step(-1)" aria-label="Film précédent" class="grid h-10 w-10 place-items-center rounded-full text-zinc-500 transition hover:bg-rose-900/40 hover:text-rose-300">
                 <svg viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path fill-rule="evenodd" d="M12.79 5.23a.75.75 0 0 1-.02 1.06L8.832 10l3.938 3.71a.75.75 0 1 1-1.04 1.08l-4.5-4.25a.75.75 0 0 1 0-1.08l4.5-4.25a.75.75 0 0 1 1.06.02Z" clip-rule="evenodd" /></svg>
             </button>
-            <button type="button" x-on:click="step(1)" aria-label="Film suivant" class="grid h-6 w-6 place-items-center rounded-full text-zinc-500 transition hover:bg-rose-900/40 hover:text-rose-300">
+            <button type="button" x-on:click="step(1)" aria-label="Film suivant" class="grid h-10 w-10 place-items-center rounded-full text-zinc-500 transition hover:bg-rose-900/40 hover:text-rose-300">
                 <svg viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 0 1 .02-1.06L11.168 10 7.23 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.06-.02Z" clip-rule="evenodd" /></svg>
             </button>
         </div>

@@ -9,7 +9,7 @@
             </div>
             <div class="flex items-center gap-2.5 self-start sm:self-auto">
                 @if($counts['to_watch'] > 0)
-                <button wire:click="surpriseMe" class="rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-400">
+                <button wire:click="surpriseMe" class="min-h-11 rounded-full bg-amber-500 px-3.5 py-2 text-xs font-bold text-zinc-950 transition hover:bg-amber-400">
                     🎲 Surprends-moi
                 </button>
                 @endif
@@ -23,20 +23,20 @@
         <div class="mt-6 flex flex-col gap-4 rounded-2xl bg-zinc-900/60 p-3 border border-zinc-800/80 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
             <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrer par statut">
                 <span class="mr-2 text-[10px] font-bold uppercase tracking-widest text-zinc-500 pl-1">Visionnage</span>
-                <button wire:click="clearStatusFilter" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-zinc-100 text-zinc-950 shadow-sm'=> empty($statusFilter), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !empty($statusFilter)])>
+                <button wire:click="clearStatusFilter" aria-pressed="{{ empty($statusFilter) ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-zinc-100 text-zinc-950 shadow-sm'=> empty($statusFilter), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !empty($statusFilter)])>
                     Tous <span class="ml-1 opacity-60">({{ $counts['all'] }})</span>
                 </button>
-                <button wire:click="toggleStatusFilter('to_watch')" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-amber-500 text-zinc-950 shadow-lg shadow-amber-950/40'=> in_array('to_watch', $statusFilter, true), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !in_array('to_watch', $statusFilter, true)])>
+                <button wire:click="toggleStatusFilter('to_watch')" aria-pressed="{{ in_array('to_watch', $statusFilter, true) ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-amber-500 text-zinc-950 shadow-lg shadow-amber-950/40'=> in_array('to_watch', $statusFilter, true), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !in_array('to_watch', $statusFilter, true)])>
                     À voir <span class="ml-1 opacity-80">({{ $counts['to_watch'] }})</span>
                 </button>
-                <button wire:click="toggleStatusFilter('watched')" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-emerald-600 text-white shadow-lg shadow-emerald-950/40'=> in_array('watched', $statusFilter, true), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !in_array('watched', $statusFilter, true)])>
+                <button wire:click="toggleStatusFilter('watched')" aria-pressed="{{ in_array('watched', $statusFilter, true) ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-emerald-600 text-white shadow-lg shadow-emerald-950/40'=> in_array('watched', $statusFilter, true), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !in_array('watched', $statusFilter, true)])>
                     Déjà vus <span class="ml-1 opacity-70">({{ $counts['watched'] }})</span>
                 </button>
-                <button wire:click="toggleStatusFilter('to_rewatch')" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-sky-600 text-white shadow-lg shadow-sky-950/40'=> in_array('to_rewatch', $statusFilter, true), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !in_array('to_rewatch', $statusFilter, true)])>
+                <button wire:click="toggleStatusFilter('to_rewatch')" aria-pressed="{{ in_array('to_rewatch', $statusFilter, true) ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-sky-600 text-white shadow-lg shadow-sky-950/40'=> in_array('to_rewatch', $statusFilter, true), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !in_array('to_rewatch', $statusFilter, true)])>
                     À revoir <span class="ml-1 opacity-70">({{ $counts['to_rewatch'] }})</span>
                 </button>
                 @if($counts['stale'] > 0)
-                <button wire:click="toggleStale" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-orange-600 text-white shadow-lg shadow-orange-950/40'=> $staleOnly, 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !$staleOnly]) title="Films « à voir » ajoutés il y a plus de 3 mois">
+                <button wire:click="toggleStale" aria-pressed="{{ $staleOnly ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-orange-600 text-white shadow-lg shadow-orange-950/40'=> $staleOnly, 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !$staleOnly]) title="Films « à voir » ajoutés il y a plus de 3 mois">
                     🕸️ Oubliés <span class="ml-1 opacity-80">({{ $counts['stale'] }})</span>
                 </button>
                 @endif
@@ -46,13 +46,13 @@
 
             <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrer par source">
                 <span class="mr-2 text-[10px] font-bold uppercase tracking-widest text-zinc-500 pl-1">Où regarder</span>
-                <button wire:click="clearSourceFilter" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-zinc-100 text-zinc-950 shadow-sm'=> empty($sourceFilter), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !empty($sourceFilter)])>
+                <button wire:click="clearSourceFilter" aria-pressed="{{ empty($sourceFilter) ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-zinc-100 text-zinc-950 shadow-sm'=> empty($sourceFilter), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !empty($sourceFilter)])>
                     Tous
                 </button>
-                <button wire:click="toggleSourceFilter('cinema')" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-amber-950 text-amber-300 border border-amber-800/60'=> in_array('cinema', $sourceFilter, true), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !in_array('cinema', $sourceFilter, true)])>
+                <button wire:click="toggleSourceFilter('cinema')" aria-pressed="{{ in_array('cinema', $sourceFilter, true) ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-amber-950 text-amber-300 border border-amber-800/60'=> in_array('cinema', $sourceFilter, true), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !in_array('cinema', $sourceFilter, true)])>
                     Cinéma <span class="ml-1 opacity-60">({{ $counts['cinema'] }})</span>
                 </button>
-                <button wire:click="toggleSourceFilter('streaming')" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-violet-950 text-violet-300 border border-violet-800/60'=> in_array('streaming', $sourceFilter, true), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !in_array('streaming', $sourceFilter, true)])>
+                <button wire:click="toggleSourceFilter('streaming')" aria-pressed="{{ in_array('streaming', $sourceFilter, true) ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-violet-950 text-violet-300 border border-violet-800/60'=> in_array('streaming', $sourceFilter, true), 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => !in_array('streaming', $sourceFilter, true)])>
                     Streaming <span class="ml-1 opacity-60">({{ $counts['streaming'] }})</span>
                 </button>
             </div>
@@ -60,31 +60,31 @@
 
         <!-- Filtres genre / réalisateur / studio / année / texte + tri -->
         <div class="mt-3 flex flex-wrap items-center gap-2.5">
-            <select wire:model.live="genreFilter" class="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 focus:border-amber-500/50 focus:outline-none focus:ring-0">
+            <select wire:model.live="genreFilter" class="min-h-11 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 focus:border-amber-500/50 focus:outline-none focus:ring-0">
                 <option value="">Tous les genres</option>
                 @foreach($genreOptions as $genre)
                 <option value="{{ $genre }}">{{ $genre }}</option>
                 @endforeach
             </select>
-            <select wire:model.live="directorFilter" class="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 focus:border-amber-500/50 focus:outline-none focus:ring-0">
+            <select wire:model.live="directorFilter" class="min-h-11 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 focus:border-amber-500/50 focus:outline-none focus:ring-0">
                 <option value="">Tous les réalisateurs</option>
                 @foreach($directorOptions as $director)
                 <option value="{{ $director }}">{{ $director }}</option>
                 @endforeach
             </select>
-            <select wire:model.live="studioFilter" class="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 focus:border-amber-500/50 focus:outline-none focus:ring-0">
+            <select wire:model.live="studioFilter" class="min-h-11 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 focus:border-amber-500/50 focus:outline-none focus:ring-0">
                 <option value="">Tous les studios</option>
                 @foreach($studioOptions as $studio)
                 <option value="{{ $studio }}">{{ $studio }}</option>
                 @endforeach
             </select>
-            <input type="number" wire:model.live.debounce.400ms="minYear" placeholder="Année min" class="w-24 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 outline-none placeholder:text-zinc-600 focus:border-amber-500/50 focus:ring-0">
-            <input type="number" wire:model.live.debounce.400ms="maxYear" placeholder="Année max" class="w-24 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 outline-none placeholder:text-zinc-600 focus:border-amber-500/50 focus:ring-0">
-            <input type="search" wire:model.live.debounce.300ms="searchQuery" placeholder="Titre ou note…" class="w-40 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 outline-none placeholder:text-zinc-600 focus:border-amber-500/50 focus:ring-0">
+            <input type="number" wire:model.live.debounce.400ms="minYear" placeholder="Année min" class="min-h-11 w-28 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 outline-none placeholder:text-zinc-600 focus:border-amber-500/50 focus:ring-0">
+            <input type="number" wire:model.live.debounce.400ms="maxYear" placeholder="Année max" class="min-h-11 w-28 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 outline-none placeholder:text-zinc-600 focus:border-amber-500/50 focus:ring-0">
+            <input type="search" wire:model.live.debounce.300ms="searchQuery" placeholder="Titre ou note…" class="min-h-11 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 outline-none placeholder:text-zinc-600 focus:border-amber-500/50 focus:ring-0 sm:w-40">
 
             <div class="ml-auto flex items-center gap-2">
                 <span class="text-[10px] font-bold uppercase tracking-widest text-zinc-500">Trier</span>
-                <select wire:model.live="sortBy" class="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 focus:border-amber-500/50 focus:outline-none focus:ring-0">
+                <select wire:model.live="sortBy" class="min-h-11 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 focus:border-amber-500/50 focus:outline-none focus:ring-0">
                     <option value="priority">Priorité</option>
                     <option value="added_desc">Ajout récent</option>
                     <option value="year_desc">Année (récent)</option>
@@ -98,20 +98,20 @@
         @if(!empty($selectedIds))
         <div class="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-800/40 bg-amber-950/20 p-3">
             <span class="text-xs font-bold text-amber-300">{{ count($selectedIds) }} sélectionné{{ count($selectedIds) > 1 ? 's' : '' }}</span>
-            <button wire:click="clearSelection" class="text-xs font-semibold text-zinc-400 transition hover:text-zinc-100">Désélectionner</button>
+                <button wire:click="clearSelection" class="min-h-10 rounded-lg px-2 text-xs font-semibold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100">Désélectionner</button>
             <span class="h-4 w-px bg-zinc-700"></span>
-            <button wire:click="bulkSetStatus('to_watch')" class="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-bold text-zinc-200 transition hover:bg-zinc-700">○ À voir</button>
-            <button wire:click="bulkSetStatus('watched')" class="rounded-lg bg-emerald-900/60 px-2.5 py-1 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-800/60">✓ Vu</button>
-            <button wire:click="bulkSetStatus('to_rewatch')" class="rounded-lg bg-sky-900/60 px-2.5 py-1 text-[11px] font-bold text-sky-300 transition hover:bg-sky-800/60">↺ À revoir</button>
+            <button wire:click="bulkSetStatus('to_watch')" class="min-h-10 rounded-lg bg-zinc-800 px-3 py-2 text-xs font-bold text-zinc-200 transition hover:bg-zinc-700">○ À voir</button>
+            <button wire:click="bulkSetStatus('watched')" class="min-h-10 rounded-lg bg-emerald-900/60 px-3 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-800/60">✓ Vu</button>
+            <button wire:click="bulkSetStatus('to_rewatch')" class="min-h-10 rounded-lg bg-sky-900/60 px-3 py-2 text-xs font-bold text-sky-300 transition hover:bg-sky-800/60">↺ À revoir</button>
             <span class="h-4 w-px bg-zinc-700"></span>
-            <button wire:click="bulkSetPriority(1)" class="rounded-lg bg-amber-950/80 px-2.5 py-1 text-[11px] font-bold text-amber-400 transition hover:bg-amber-900">Priorité haute</button>
-            <button wire:click="bulkSetPriority(2)" class="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-bold text-zinc-300 transition hover:bg-zinc-700">Priorité moyenne</button>
-            <button wire:click="bulkSetPriority(3)" class="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-bold text-zinc-300 transition hover:bg-zinc-700">Priorité basse</button>
+            <button wire:click="bulkSetPriority(1)" class="min-h-10 rounded-lg bg-amber-950/80 px-3 py-2 text-xs font-bold text-amber-400 transition hover:bg-amber-900">Priorité haute</button>
+            <button wire:click="bulkSetPriority(2)" class="min-h-10 rounded-lg bg-zinc-800 px-3 py-2 text-xs font-bold text-zinc-300 transition hover:bg-zinc-700">Priorité moyenne</button>
+            <button wire:click="bulkSetPriority(3)" class="min-h-10 rounded-lg bg-zinc-800 px-3 py-2 text-xs font-bold text-zinc-300 transition hover:bg-zinc-700">Priorité basse</button>
             <span class="h-4 w-px bg-zinc-700"></span>
             <button
                 type="button"
                 x-on:click="$store.confirmModal.open(@js('Retirer ' . count($selectedIds) . ' film(s) de votre liste ?'), $wire, 'bulkRemove', [])"
-                class="rounded-lg bg-red-950/60 px-2.5 py-1 text-[11px] font-bold text-red-400 transition hover:bg-red-900/60"
+                class="min-h-10 rounded-lg bg-red-950/60 px-3 py-2 text-xs font-bold text-red-400 transition hover:bg-red-900/60"
             >🗑️ Supprimer</button>
         </div>
         @endif

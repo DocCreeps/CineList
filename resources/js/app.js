@@ -1,6 +1,66 @@
 // Action en attente de confirmation (voir le store confirmModal) : volontairement hors de l'état réactif.
 let pendingAction = null;
 
+const dialogFocusableSelector = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+].join(',');
+
+function containDialogFocus(event, dialog) {
+    if (event.key !== 'Tab' || ! dialog || !(event.target instanceof Element)
+        || event.target.closest('[role="dialog"]') !== dialog) return;
+
+    const focusable = [...dialog.querySelectorAll(dialogFocusableSelector)]
+        .filter((element) => element.getClientRects().length > 0 && element.getAttribute('aria-hidden') !== 'true');
+
+    if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const focusIsOutside = ! dialog.contains(document.activeElement);
+
+    if ((event.shiftKey && (document.activeElement === first || focusIsOutside))
+        || (! event.shiftKey && (document.activeElement === last || focusIsOutside))) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+    }
+}
+
+function createDialogFocus({ lockBodyScroll = false } = {}) {
+    return {
+        returnFocusTo: null,
+        previousBodyOverflow: null,
+
+        init() {
+            this.returnFocusTo = document.activeElement;
+
+            if (lockBodyScroll) {
+                this.previousBodyOverflow = document.body.style.overflow;
+                document.body.style.overflow = 'hidden';
+            }
+
+            this.$nextTick(() => this.$refs.dialog?.focus());
+        },
+
+        destroy() {
+            if (lockBodyScroll) document.body.style.overflow = this.previousBodyOverflow ?? '';
+            if (this.returnFocusTo?.isConnected) this.returnFocusTo.focus();
+        },
+
+        trapFocus(event) {
+            containDialogFocus(event, this.$refs.dialog);
+        },
+    };
+}
+
 document.addEventListener('alpine:init', () => {
     /**
      * Notifications ("toasts") globales, empilées en haut à droite de l'écran (en haut, centrées, sur mobile).
@@ -20,13 +80,13 @@ document.addEventListener('alpine:init', () => {
         items: [],
         _uid: 0,
 
-        push(message, type = 'success', duration = 5000) {
+        push(message, type = 'success', duration = 5000, undo = null) {
             if (! message) {
                 return;
             }
 
             const id = ++this._uid;
-            this.items.push({ id, message, type, duration, deadline: Date.now() + duration, timer: null });
+            this.items.push({ id, message, type, duration, deadline: Date.now() + duration, timer: null, undo });
             this._arm(id);
         },
 
@@ -73,11 +133,56 @@ document.addEventListener('alpine:init', () => {
 
             this.items = this.items.filter((item) => item.id !== id);
         },
+
+        undo(id) {
+            const item = this.items.find((item) => item.id === id);
+            const descriptor = item?.undo;
+            if (! descriptor) return;
+
+            const component = window.Livewire?.find(descriptor.componentId);
+            this.dismiss(id);
+
+            if (component?.$wire && descriptor.method) {
+                component.$wire[descriptor.method](...(descriptor.args ?? []));
+            }
+        },
     });
 
     window.addEventListener('toast', (event) => {
-        Alpine.store('toast').push(event.detail?.message, event.detail?.type ?? 'success');
+        const detail = event.detail ?? {};
+        const undo = detail.undo && detail.componentId
+            ? { ...detail.undo, componentId: detail.componentId }
+            : null;
+
+        Alpine.store('toast').push(detail.message, detail.type ?? 'success', undo ? 8000 : 5000, undo);
     });
+
+    Alpine.data('movieModalFocus', () => ({
+        openProvider: null,
+        ...createDialogFocus({ lockBodyScroll: true }),
+    }));
+
+    Alpine.data('castModalFocus', () => createDialogFocus());
+
+    Alpine.data('confirmModalFocus', () => ({
+        returnFocusTo: null,
+
+        init() {
+            this.$watch('$store.confirmModal.show', (isOpen) => {
+                if (isOpen) {
+                    this.returnFocusTo = document.activeElement;
+                    this.$nextTick(() => this.$refs.dialog?.querySelector('[data-dialog-initial-focus]')?.focus());
+                } else {
+                    if (this.returnFocusTo?.isConnected) this.returnFocusTo.focus();
+                    this.returnFocusTo = null;
+                }
+            });
+        },
+
+        trapFocus(event) {
+            if (Alpine.store('confirmModal').show) containDialogFocus(event, this.$refs.dialog);
+        },
+    }));
 
     Alpine.store('confirmModal', {
         show: false,

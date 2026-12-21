@@ -2,7 +2,7 @@
     <div class="mx-auto max-w-7xl px-4 pb-10 sm:px-8 lg:px-12 lg:pb-14">
 
         <!-- Bandeau principal / zone de recherche -->
-        <section x-data="{ showHint: false }" class="relative overflow-hidden rounded-3xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/90 via-zinc-900/40 to-zinc-950 p-6 sm:p-10 lg:grid lg:grid-cols-[1fr_280px] lg:gap-12 lg:p-12 shadow-2xl">
+        <section x-data="{ showHint: false }" class="relative overflow-hidden rounded-3xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/90 via-zinc-900/40 to-zinc-950 p-4 sm:p-8 lg:grid lg:grid-cols-[1fr_280px] lg:gap-12 lg:p-12 shadow-2xl">
             <!-- Halos lumineux d'ambiance -->
             <div class="absolute -right-20 -top-20 h-96 w-96 rounded-full bg-amber-500/10 blur-3xl pointer-events-none"></div>
             <div class="absolute left-1/3 -bottom-20 h-80 w-80 rounded-full bg-red-600/10 blur-3xl pointer-events-none"></div>
@@ -88,7 +88,7 @@
 
                 <div class="mt-3 flex items-center justify-between text-xs text-zinc-500">
                     <p class="truncate">Recherche automatique après 2 caractères. Combinez plusieurs champs pour affiner.</p>
-                    <button x-on:click="showHint = !showHint" class="shrink-0 font-semibold text-amber-400 hover:text-amber-300 transition" x-text="showHint ? 'Masquer' : 'Comment ajouter ?'"></button>
+                    <button x-on:click="showHint = !showHint" class="min-h-10 shrink-0 rounded-lg px-2 font-semibold text-amber-400 transition hover:bg-zinc-900 hover:text-amber-300" x-text="showHint ? 'Masquer' : 'Comment ajouter ?'"></button>
                 </div>
 
                 <p x-cloak x-show="showHint" x-transition class="mt-2 text-xs leading-relaxed text-zinc-300 rounded-xl bg-zinc-900/90 p-3.5 border border-zinc-800">
@@ -100,10 +100,17 @@
             <aside class="relative mt-8 self-end rounded-2xl border border-zinc-800/80 bg-zinc-900/60 backdrop-blur-md p-6 shadow-xl">
                 <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-950/80 text-amber-400 border border-amber-800/50 font-bold">📅</div>
                 <label for="minYear" class="mt-4 block text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-500">Année minimale</label>
-                <input id="minYear" wire:model.live.debounce.500ms="minYear" type="number" placeholder="Ex : 2000" class="mt-2 w-full rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-sm font-medium text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/50">
+                <input id="minYear" wire:model.live.debounce.500ms="minYear" type="number" placeholder="Ex : 2000" class="mt-2 min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-sm font-medium text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/50">
                 <p class="mt-2 text-xs text-zinc-500 leading-normal">Ne garder que les films sortis à partir de cette année.</p>
             </aside>
         </section>
+
+        <div wire:loading.delay wire:target="queryTitle,queryDirector,queryActor,queryStudio,minYear,goToPage" role="status" class="mt-6 flex items-center justify-center gap-2 text-sm text-zinc-400">
+            <svg class="h-4 w-4 animate-spin text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-6.22-8.56" />
+            </svg>
+            Recherche TMDB en cours… les résultats s’affichent dès la première réponse.
+        </div>
 
         <!-- Zone des résultats de recherche -->
         @if ($hasSearched)
@@ -120,38 +127,69 @@
                         @endforeach
                     </h2>
                 </div>
-                <button wire:click="clearSearch" class="rounded-xl px-3 py-1.5 text-xs font-semibold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100">
-                    Fermer la recherche
+                <button wire:click="clearSearch" class="min-h-10 rounded-xl px-3 py-2 text-xs font-semibold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100">
+                    Tout effacer
                 </button>
             </div>
 
+            @if (count($this->activeQueries()) || $minYear || $roleFilter !== 'all')
+            <div class="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Filtres actifs">
+                @foreach ($this->activeQueries() as $field => [$label, $value])
+                <span class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300">
+                    <span class="truncate"><span class="text-zinc-500">{{ $label }} :</span> {{ $value }}</span>
+                    <button type="button" wire:click="removeQuery('{{ $field }}')" aria-label="Retirer le filtre {{ $label }}" class="grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm text-zinc-500 transition hover:bg-zinc-700 hover:text-white">×</button>
+                </span>
+                @endforeach
+                @if ($minYear)
+                <span class="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300">
+                    À partir de {{ $minYear }}
+                    <button type="button" wire:click="clearMinimumYear" aria-label="Retirer le filtre année minimale" class="grid h-8 w-8 place-items-center rounded-full text-sm text-zinc-500 transition hover:bg-zinc-700 hover:text-white">×</button>
+                </span>
+                @endif
+                @if ($roleFilter !== 'all')
+                <span class="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300">
+                    {{ $roleFilter === 'voice' ? 'Doublage' : 'Acteur' }}
+                    <button type="button" wire:click="clearRoleFilter" aria-label="Retirer le filtre de rôle" class="grid h-8 w-8 place-items-center rounded-full text-sm text-zinc-500 transition hover:bg-zinc-700 hover:text-white">×</button>
+                </span>
+                @endif
+            </div>
+            @endif
+
             @if (!$searchError && $searchMode === 'actor' && ($roleCounts['acting'] ?? 0) + ($roleCounts['voice'] ?? 0) > 0)
             <div class="mb-5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrer par type de rôle">
-                <button wire:click="setRoleFilter('all')" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-zinc-100 text-zinc-950 shadow-sm'=> $roleFilter === 'all', 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => $roleFilter !== 'all'])>
+                <button wire:click="setRoleFilter('all')" aria-pressed="{{ $roleFilter === 'all' ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-zinc-100 text-zinc-950 shadow-sm'=> $roleFilter === 'all', 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => $roleFilter !== 'all'])>
                     Tous <span class="ml-1 opacity-60">({{ $roleCounts['acting'] + $roleCounts['voice'] }})</span>
                 </button>
-                <button wire:click="setRoleFilter('acting')" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-amber-500 text-zinc-950 shadow-lg shadow-amber-950/40'=> $roleFilter === 'acting', 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => $roleFilter !== 'acting'])>
+                <button wire:click="setRoleFilter('acting')" aria-pressed="{{ $roleFilter === 'acting' ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-amber-500 text-zinc-950 shadow-lg shadow-amber-950/40'=> $roleFilter === 'acting', 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => $roleFilter !== 'acting'])>
                     Acteur <span class="ml-1 opacity-80">({{ $roleCounts['acting'] }})</span>
                 </button>
-                <button wire:click="setRoleFilter('voice')" @class(['rounded-xl px-3.5 py-1.5 text-xs font-bold transition', 'bg-sky-600 text-white shadow-lg shadow-sky-950/40'=> $roleFilter === 'voice', 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => $roleFilter !== 'voice'])>
+                <button wire:click="setRoleFilter('voice')" aria-pressed="{{ $roleFilter === 'voice' ? 'true' : 'false' }}" @class(['min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold transition', 'bg-sky-600 text-white shadow-lg shadow-sky-950/40'=> $roleFilter === 'voice', 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60' => $roleFilter !== 'voice'])>
                     Doublage <span class="ml-1 opacity-80">({{ $roleCounts['voice'] }})</span>
                 </button>
             </div>
             @endif
 
             @if ($searchError)
-            <div class="rounded-2xl border border-amber-900/60 bg-amber-950/30 p-5 text-amber-200">
-                <p class="font-semibold">Format de recherche incomplet</p>
-                <p class="mt-1 text-sm text-amber-300/80">{{ $searchError }}</p>
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-900/60 bg-amber-950/30 p-5 text-amber-200" role="alert">
+                <div>
+                    <p class="font-semibold">{{ $searchError === 'Aucun résultat.' ? 'Aucun film trouvé' : 'La recherche n’a pas abouti' }}</p>
+                    <p class="mt-1 text-sm text-amber-300/80">{{ $searchError }}</p>
+                </div>
+                @if ($searchError !== 'Aucun résultat.')
+                <button type="button" wire:click="retrySearch" wire:loading.attr="disabled" wire:target="retrySearch" class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-400 disabled:cursor-wait disabled:opacity-60">
+                    <span wire:loading.remove wire:target="retrySearch">Réessayer</span>
+                    <span wire:loading wire:target="retrySearch">Recherche…</span>
+                </button>
+                @endif
             </div>
             @elseif ($resultsTotal)
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 @foreach ($pageResults as $result)
                 @php $inListStatus = $inList[$result['tmdb_id']] ?? null; @endphp
                 <article wire:key="result-{{ $result['tmdb_id'] }}" @class(['group relative flex gap-3.5 rounded-2xl border p-3 shadow-lg transition', 'border-zinc-800/60 bg-zinc-900/40 opacity-50 grayscale hover:opacity-75 hover:grayscale-0' => $inListStatus, 'border-zinc-800 bg-zinc-900/80 hover:border-amber-500/50 hover:bg-zinc-900' => !$inListStatus])>
-                    <button wire:click="showDetails('{{ $result['tmdb_id'] }}')" class="relative h-24 w-16 shrink-0 cursor-pointer overflow-hidden rounded-xl bg-zinc-950 focus:outline-none" aria-label="Détails de {{ $result['title'] }}">
+                    <button wire:click="showDetails('{{ $result['tmdb_id'] }}')" class="relative h-24 w-16 shrink-0 cursor-pointer overflow-hidden rounded-xl bg-zinc-950" aria-label="Ouvrir la fiche de {{ $result['title'] }}">
                         @if($result['poster_url'])
-                        <img src="{{ $result['poster_url'] }}" alt="" class="h-full w-full object-cover transition duration-300 group-hover:scale-105">
+                        <img src="{{ $result['poster_url'] }}" alt="" loading="{{ $loop->index < 3 ? 'eager' : 'lazy' }}" decoding="async" fetchpriority="{{ $loop->index === 0 ? 'high' : 'auto' }}" class="h-full w-full object-cover transition duration-300 group-hover:scale-105">
                         @else
                         <div class="grid h-full w-full place-items-center text-xs text-zinc-700">N/A</div>
                         @endif
@@ -193,18 +231,18 @@
                             @else
                             @php $window = $this->releaseWindow($result['release_date'] ?? null); @endphp
                             @if($window === 'upcoming' || $window === 'in_cinema')
-                            <button wire:click="add('{{ $result['tmdb_id'] }}', 'cinema')" class="rounded-lg bg-amber-950/80 border border-amber-800/60 px-2.5 py-1 text-[11px] font-bold text-amber-400 transition hover:bg-amber-900 hover:text-white">+ Cinéma</button>
+                            <button wire:click="add('{{ $result['tmdb_id'] }}', 'cinema')" wire:loading.attr="disabled" wire:target="add" class="min-h-10 rounded-lg border border-amber-800/60 bg-amber-950/80 px-3 py-2 text-xs font-bold text-amber-400 transition hover:bg-amber-900 hover:text-white disabled:cursor-wait disabled:opacity-50">+ Cinéma</button>
                             @else
                             <button
                                 type="button"
                                 x-on:click="$store.confirmModal.open(@js('Marquer « ' . $result['title'] . ' » comme déjà vu et l\'ajouter à votre liste ?'), $wire, 'add', ['{{ $result['tmdb_id'] }}', 'streaming', 'watched'])"
-                                class="rounded-lg bg-zinc-800/80 border border-zinc-700/60 px-2.5 py-1 text-[11px] font-bold text-zinc-300 transition hover:bg-zinc-700 hover:text-white"
+                                class="min-h-10 rounded-lg border border-zinc-700/60 bg-zinc-800/80 px-3 py-2 text-xs font-bold text-zinc-300 transition hover:bg-zinc-700 hover:text-white"
                             >Déjà vue</button>
-                            <button wire:click="add('{{ $result['tmdb_id'] }}', 'streaming')" class="rounded-lg bg-violet-950/80 border border-violet-800/60 px-2.5 py-1 text-[11px] font-bold text-violet-300 transition hover:bg-violet-900 hover:text-white">+ Streaming</button>
+                            <button wire:click="add('{{ $result['tmdb_id'] }}', 'streaming')" wire:loading.attr="disabled" wire:target="add" class="min-h-10 rounded-lg border border-violet-800/60 bg-violet-950/80 px-3 py-2 text-xs font-bold text-violet-300 transition hover:bg-violet-900 hover:text-white disabled:cursor-wait disabled:opacity-50">+ Streaming</button>
                             <button
                                 type="button"
                                 x-on:click="$store.confirmModal.open(@js('Ajouter « ' . $result['title'] . ' » à votre liste « à revoir » ?'), $wire, 'add', ['{{ $result['tmdb_id'] }}', 'streaming', 'to_rewatch'], { danger: false, confirmLabel: 'Ajouter' })"
-                                class="rounded-lg bg-sky-950/80 border border-sky-800/60 px-2.5 py-1 text-[11px] font-bold text-sky-300 transition hover:bg-sky-900 hover:text-white"
+                                class="min-h-10 rounded-lg border border-sky-800/60 bg-sky-950/80 px-3 py-2 text-xs font-bold text-sky-300 transition hover:bg-sky-900 hover:text-white"
                             >Revoir</button>
                             @endif
                             @endif
@@ -216,11 +254,11 @@
 
             @if ($totalPages > 1)
             <div class="mt-6 flex items-center justify-center gap-3">
-                <button wire:click="goToPage({{ $page - 1 }})" @disabled($page <=1) class="rounded-xl px-3.5 py-1.5 text-xs font-bold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-30 disabled:pointer-events-none">
+                <button wire:click="goToPage({{ $page - 1 }})" wire:loading.attr="disabled" wire:target="goToPage" @disabled($page <=1) class="min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-30 disabled:pointer-events-none">
                     ← Précédent
                 </button>
                 <span class="text-xs font-semibold text-zinc-500">Page {{ $page }} / {{ $totalPages }} · {{ $resultsTotal }} film{{ $resultsTotal > 1 ? 's' : '' }}</span>
-                <button wire:click="goToPage({{ $page + 1 }})" @disabled($page>= $totalPages) class="rounded-xl px-3.5 py-1.5 text-xs font-bold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-30 disabled:pointer-events-none">
+                <button wire:click="goToPage({{ $page + 1 }})" wire:loading.attr="disabled" wire:target="goToPage" @disabled($page>= $totalPages) class="min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-30 disabled:pointer-events-none">
                     Suivant →
                 </button>
             </div>

@@ -11,44 +11,69 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Recherche de films sur TMDB selon le mode choisi (titre, réalisateur, acteur ou studio) :
- * requête à l'API, mise en forme d'un résultat brut TMDB au format interne (normalize()), puis
- * enrichissement (réalisateur/acteurs/studio) via un pool de requêtes mises en cache par film
- * (withEnrichedDetails()).
+ * requête à l'API et mise en forme des résultats TMDB au format interne (normalize()). Les détails
+ * par film ne sont chargés que pour les recherches combinées qui en ont besoin pour leurs filtres.
  */
 class MovieSearch
 {
     public function __construct(private TmdbConnector $connector) {}
 
     /**
-     * @return array{results: array<int, array<string, mixed>>, error: ?string}
+     * @return array{results: array<int, array<string, mixed>>, total_pages: int, total_results: int, error: ?string}
      */
-    public function search(string $query, string $mode = 'title', ?int $minYear = null): array
+    public function search(string $query, string $mode = 'title', ?int $minYear = null, bool $enrichDetails = false, int $page = 1): array
     {
         if (! $this->connector->configured()) {
-            return ['results' => [], 'error' => 'La clé TMDB est absente de la configuration.'];
+            return ['results' => [], 'total_pages' => 1, 'total_results' => 0, 'error' => 'La clé TMDB est absente de la configuration.'];
         }
         if (blank(trim($query))) {
-            return ['results' => [], 'error' => null];
+            return ['results' => [], 'total_pages' => 1, 'total_results' => 0, 'error' => null];
         }
 
         // À incrémenter quand la forme ou la logique des résultats mis en cache change, pour
         // ne jamais resservir une entrée périmée issue d'une version précédente de la méthode.
-        $cacheVersion = 'v6';
-        $cacheKey = 'tmdb.search.'.$cacheVersion.'.'.$mode.'.'.md5(strtolower(trim($query))).'.y'.($minYear ?? 'all');
-        if ($cached = Cache::get($cacheKey)) {
-            return ['results' => $cached, 'error' => null];
+        $cacheVersion = 'v9';
+        $remotePage = match (true) {
+            $mode === 'studio' && ! $enrichDetails => max(1, $page),
+            $mode === 'title' && ! $enrichDetails && ! $minYear => max(1, $page),
+            default => 1,
+        };
+        $cacheKey = 'tmdb.search.'.$cacheVersion.'.'.$mode.'.'.md5(strtolower(trim($query))).'.y'.($minYear ?? 'all').'.'.($enrichDetails ? 'details' : 'basic').'.p'.$remotePage;
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
         }
 
         try {
-            $movies = match (true) {
-                $mode === 'title' => $this->byTitle($query),
-                $mode === 'studio' => $this->byStudio($query),
-                default => $this->byPerson($query, $mode),
-            };
+            $metadata = ['total_pages' => 1, 'total_results' => 0];
 
-            // Une des sous-recherches a échoué : elle renvoie alors directement le résultat final.
-            if (is_array($movies)) {
-                return $movies;
+            if ($mode === 'studio') {
+                $studioResult = $this->byStudio($query, $minYear, $remotePage, $enrichDetails);
+                if (isset($studioResult['error'])) {
+                    return ['results' => [], ...$metadata, 'error' => $studioResult['error']];
+                }
+
+                $movies = $studioResult['movies'];
+                $metadata = [
+                    'total_pages' => $studioResult['total_pages'],
+                    'total_results' => $studioResult['total_results'],
+                ];
+            } elseif ($mode === 'title') {
+                $titleResult = $this->byTitle($query, $remotePage);
+                if (isset($titleResult['error'])) {
+                    return ['results' => [], ...$metadata, 'error' => $titleResult['error']];
+                }
+
+                $movies = $titleResult['movies'];
+                $metadata = [
+                    'total_pages' => $titleResult['total_pages'],
+                    'total_results' => $titleResult['total_results'],
+                ];
+            } else {
+                $movies = $this->byPerson($query, $mode);
+                if (is_array($movies)) {
+                    return ['results' => [], ...$metadata, 'error' => $movies['error'] ?? null];
+                }
             }
 
             $movies = $this->normalize($movies);
@@ -63,85 +88,124 @@ class MovieSearch
             // recherche par acteur/réalisateur doit pouvoir renvoyer une filmographie complète.
             $movies = $movies->sortByDesc(fn ($m) => $m['year'] ?? -9999)->values();
 
-            $results = $this->withEnrichedDetails($movies->all());
+            $results = $movies->all();
+            if ($enrichDetails) {
+                $results = $this->withEnrichedDetails($results);
+            }
 
-            Cache::put($cacheKey, $results, now()->addHours(6));
+            if (($mode !== 'studio' && $mode !== 'title') || $enrichDetails || ($mode === 'title' && $minYear)) {
+                $metadata = ['total_pages' => max(1, (int) ceil(count($results) / 18)), 'total_results' => count($results)];
+            }
 
-            return ['results' => $results, 'error' => empty($results) ? 'Aucun résultat.' : null];
+            $response = [
+                'results' => $results,
+                ...$metadata,
+                'error' => empty($results) && $metadata['total_results'] === 0 ? 'Aucun résultat.' : null,
+            ];
+            Cache::put($cacheKey, $response, now()->addHours(6));
+
+            return $response;
         } catch (\Exception $e) {
             Log::warning('TMDB search failed.', ['message' => $e->getMessage()]);
-            return ['results' => [], 'error' => 'Erreur de connexion à TMDB.'];
+            return ['results' => [], 'total_pages' => 1, 'total_results' => 0, 'error' => 'Erreur de connexion à TMDB.'];
         }
     }
 
     /**
-     * @return Collection|array{results: array, error: ?string}
+     * @return array{movies: Collection, total_pages: int, total_results: int}|array{error: string}
      */
-    private function byTitle(string $query): Collection|array
+    private function byTitle(string $query, int $page): array
     {
         $response = $this->connector->client()->get('search/movie', $this->connector->withAuth([
             'query' => trim($query),
             'language' => 'fr-FR',
-            'page' => 1,
+            'page' => $page,
         ]));
 
         if ($response->failed()) {
             Log::warning('TMDB search failed.', ['status' => $response->status(), 'body' => $response->body()]);
-            return ['results' => [], 'error' => 'Erreur TMDB.'];
+            return ['error' => 'Erreur TMDB.'];
         }
 
-        return collect($response->json('results'));
+        return [
+            'movies' => collect($response->json('results', [])),
+            'total_pages' => max(1, (int) $response->json('total_pages', 1)),
+            'total_results' => max(0, (int) $response->json('total_results', 0)),
+        ];
     }
 
     /**
-     * @return Collection|array{results: array, error: ?string}
+     * @return array{movies: Collection, total_pages: int, total_results: int}|array{error: string}
      */
-    private function byStudio(string $query): Collection|array
+    private function byStudio(string $query, ?int $minYear, int $requestedPage, bool $loadAllPages): array
     {
-        $companyResponse = $this->connector->client()->get('search/company', $this->connector->withAuth([
-            'query' => trim($query),
-            'page' => 1,
-        ]));
+        $companyCacheKey = 'tmdb.company.search.v1.'.md5(mb_strtolower(trim($query)));
+        $companyId = Cache::get($companyCacheKey);
+        if (! $companyId) {
+            $companyResponse = $this->connector->client()->get('search/company', $this->connector->withAuth([
+                'query' => trim($query),
+                'page' => 1,
+            ]));
 
-        if ($companyResponse->failed() || empty($companyResponse->json('results'))) {
-            return ['results' => [], 'error' => 'Studio non trouvé.'];
+            if ($companyResponse->failed() || empty($companyResponse->json('results'))) {
+                return ['error' => 'Studio non trouvé.'];
+            }
+
+            $companyId = $companyResponse->json('results.0.id');
+            Cache::put($companyCacheKey, $companyId, now()->addHours(6));
         }
 
-        $companyId = $companyResponse->json('results.0.id');
-
-        // La première page indique combien de pages existent ; les suivantes (s'il y en a)
-        // sont récupérées d'un coup via un pool plutôt qu'une par une, chaque page étant
-        // indépendante des autres.
-        $firstPage = $this->connector->client()->get('discover/movie', $this->connector->withAuth([
+        $discoverParams = [
             'language' => 'fr-FR',
             'with_companies' => $companyId,
             'sort_by' => 'primary_release_date.desc',
-            'page' => 1,
-        ]));
-
-        if ($firstPage->failed()) {
-            Log::warning('TMDB studio discover failed.', ['status' => $firstPage->status(), 'body' => $firstPage->body()]);
-            return ['results' => [], 'error' => 'Erreur TMDB.'];
+        ];
+        if ($minYear) {
+            $discoverParams['primary_release_date.gte'] = $minYear.'-01-01';
         }
 
-        $firstData = $firstPage->json();
+        // La page 1 sert aussi de métadonnée de pagination et reste en cache pour les pages
+        // suivantes. Une recherche simple n'attend plus le chargement de toutes les pages.
+        $firstPageCacheKey = 'tmdb.studio.discover.v1.'.md5(serialize($discoverParams)).'.p1';
+        $firstData = Cache::get($firstPageCacheKey);
+        if (! is_array($firstData)) {
+            $firstPage = $this->connector->client()->get('discover/movie', $this->connector->withAuth([
+                ...$discoverParams,
+                'page' => 1,
+            ]));
+
+            if ($firstPage->failed()) {
+                Log::warning('TMDB studio discover failed.', ['status' => $firstPage->status(), 'body' => $firstPage->body()]);
+                return ['error' => 'Erreur TMDB.'];
+            }
+
+            $firstData = $firstPage->json();
+            Cache::put($firstPageCacheKey, $firstData, now()->addHours(6));
+        }
+
+        // Conserve le plafond précédent de dix pages pour les recherches combinées.
+        $maxPages = 10;
+        $totalPages = max(1, min($firstData['total_pages'] ?? 1, $maxPages));
+        $requestedPage = min(max(1, $requestedPage), $totalPages);
         $movies = collect($firstData['results'] ?? []);
 
-        // Plafond large : même les studios prolifiques (Ghibli, Pixar…) tiennent en
-        // quelques pages ; un studio qui dépasserait ce plafond est un cas limite qui ne
-        // justifie pas de l'élargir.
-        $maxPages = 10;
-        $totalPages = min($firstData['total_pages'] ?? 1, $maxPages);
-
-        if ($totalPages > 1) {
+        if ($requestedPage > 1) {
+            $pageResponse = $this->connector->client()->get('discover/movie', $this->connector->withAuth([
+                ...$discoverParams,
+                'page' => $requestedPage,
+            ]));
+            if ($pageResponse->failed()) {
+                Log::warning('TMDB studio discover page failed.', ['page' => $requestedPage, 'status' => $pageResponse->status()]);
+                return ['error' => 'Erreur TMDB.'];
+            }
+            $movies = collect($pageResponse->json('results', []));
+        } elseif ($loadAllPages && $totalPages > 1) {
             $extraPages = range(2, $totalPages);
-            $poolResponses = Http::pool(function (Pool $pool) use ($extraPages, $companyId) {
+            $poolResponses = Http::pool(function (Pool $pool) use ($extraPages, $discoverParams) {
                 return collect($extraPages)->map(
                     fn ($page) => $this->connector->authorize($pool->as($page)->acceptJson())
                         ->get($this->connector->baseUrl().'discover/movie', $this->connector->withAuth([
-                            'language' => 'fr-FR',
-                            'with_companies' => $companyId,
-                            'sort_by' => 'primary_release_date.desc',
+                            ...$discoverParams,
                             'page' => $page,
                         ]))
                 )->all();
@@ -155,7 +219,13 @@ class MovieSearch
             }
         }
 
-        return $movies;
+        $totalResults = (int) ($firstData['total_results'] ?? $movies->count());
+
+        return [
+            'movies' => $movies,
+            'total_pages' => $totalPages,
+            'total_results' => min($totalResults, $totalPages * 20),
+        ];
     }
 
     /**
@@ -199,14 +269,16 @@ class MovieSearch
         return $movies->map(function ($movie) {
             if (empty($movie['id']) || empty($movie['title'])) return null;
             $year = isset($movie['release_date']) && $movie['release_date'] ? (int) substr($movie['release_date'], 0, 4) : null;
-            $character = strtolower($movie['character'] ?? '');
+            $character = strtolower((string) ($movie['character'] ?? ''));
+            $genreIds = is_array($movie['genre_ids'] ?? null) ? $movie['genre_ids'] : [];
 
             return [
                 'tmdb_id' => (string) $movie['id'],
                 'title' => $movie['title'],
                 'year' => $year,
                 'release_date' => $movie['release_date'] ?? null,
-                'poster_url' => isset($movie['poster_path']) ? 'https://image.tmdb.org/t/p/w500'.$movie['poster_path'] : null,
+                // Les cartes de recherche sont petites ; la fiche récupère une affiche w500 via find().
+                'poster_url' => isset($movie['poster_path']) ? 'https://image.tmdb.org/t/p/w185'.$movie['poster_path'] : null,
                 'type' => 'movie',
                 'plot' => $movie['overview'] ?? null,
                 'tmdb_rating' => !empty($movie['vote_average']) ? round($movie['vote_average'], 1) : null,
@@ -217,7 +289,7 @@ class MovieSearch
                 // doublage, puisqu'on ne peut pas apparaître à l'écran dans un film d'animation.
                 'is_voice' => str_contains($character, 'voice')
                     || str_contains($character, 'narrat')
-                    || in_array(16, $movie['genre_ids'] ?? [], true),
+                    || collect($genreIds)->contains(fn ($genreId) => (int) $genreId === 16),
             ];
         })->filter()->unique('tmdb_id');
     }

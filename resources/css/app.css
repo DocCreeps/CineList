@@ -29,6 +29,11 @@ input::-ms-clear { display: none; }
  * superposées à l'écran.
  */
 @layer base {
+    :focus-visible {
+        outline: 2px solid rgb(251 191 36) !important;
+        outline-offset: 3px !important;
+    }
+
     body {
         position: relative;
     }
@@ -60,7 +65,14 @@ input::-ms-clear { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .marquee-pulse { animation: none !important; }
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }
 
 @keyframes marquee-pulse {
@@ -80,5 +92,16 @@ input::-ms-clear { display: none; }
     /* Halo doré discret et lent, façon ampoule de marquise — utilisé sur le logo, jamais sur du texte. */
     .marquee-pulse {
         animation: marquee-pulse 2.8s ease-in-out infinite;
+    }
+}
+
+@layer utilities {
+    .scrollbar-none {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+
+    .scrollbar-none::-webkit-scrollbar {
+        display: none;
     }
 }
