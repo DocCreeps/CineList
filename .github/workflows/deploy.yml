@@ -73,6 +73,7 @@ jobs:
           mkdir -p "$APP_DIR"
           test -w "$APP_DIR"
           php -r 'if (PHP_VERSION_ID < 80500) { fwrite(STDERR, "PHP 8.5+ est requis sur le serveur\n"); exit(1); }'
+          php -r 'if (! in_array("sqlite", PDO::getAvailableDrivers(), true)) { fwrite(STDERR, "Le pilote PDO SQLite (pdo_sqlite) manque sur le serveur\n"); exit(1); }'
           PREFLIGHT
 
           rsync -az --delete \
