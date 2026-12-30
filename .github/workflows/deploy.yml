@@ -22,10 +22,10 @@ jobs:
       - name: Récupérer le dépôt
         uses: actions/checkout@v6
 
-      - name: Installer PHP 8.4 et les extensions
+      - name: Installer PHP 8.5 et les extensions
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: curl, dom, fileinfo, intl, mbstring, pdo_sqlite, sqlite3, xml, zip
 
       - name: Valider Composer
@@ -67,7 +67,13 @@ jobs:
           APP_DIR=/var/www/html/CineList
           SSH_OPTIONS="-i $HOME/.ssh/cinelist -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
 
-          ssh $SSH_OPTIONS "$SSH_USER@$SSH_HOST" "mkdir -p '$APP_DIR' && test -w '$APP_DIR'"
+          ssh $SSH_OPTIONS "$SSH_USER@$SSH_HOST" 'bash -s' <<'PREFLIGHT'
+          set -euo pipefail
+          APP_DIR=/var/www/html/CineList
+          mkdir -p "$APP_DIR"
+          test -w "$APP_DIR"
+          php -r 'if (PHP_VERSION_ID < 80500) { fwrite(STDERR, "PHP 8.5+ est requis sur le serveur\n"); exit(1); }'
+          PREFLIGHT
 
           rsync -az --delete \
             --exclude='/.git/' \
@@ -160,7 +166,7 @@ jobs:
           find storage database bootstrap/cache -xdev -user "$DEPLOY_USER" -exec chmod g+rwX {} +
           find storage database bootstrap/cache -xdev -type d -user "$DEPLOY_USER" -exec chmod g+s {} +
 
-          php -r 'if (PHP_VERSION_ID < 80400) { fwrite(STDERR, "PHP 8.4+ est requis\n"); exit(1); }'
+          php -r 'if (PHP_VERSION_ID < 80500) { fwrite(STDERR, "PHP 8.5+ est requis\n"); exit(1); }'
           php artisan optimize:clear
           php artisan migrate --force
           php artisan optimize
