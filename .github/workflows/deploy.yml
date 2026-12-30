@@ -76,7 +76,7 @@ jobs:
           php -r 'if (! in_array("sqlite", PDO::getAvailableDrivers(), true)) { fwrite(STDERR, "Le pilote PDO SQLite (pdo_sqlite) manque sur le serveur\n"); exit(1); }'
           PREFLIGHT
 
-          rsync -az --delete \
+          rsync -az --no-group --delete \
             --exclude='/.git/' \
             --exclude='/.github/' \
             --exclude='/.env' \
@@ -149,21 +149,12 @@ jobs:
             storage/framework/cache/data storage/framework/sessions \
             storage/framework/views bootstrap/cache
 
-          for CODE_DIR in app bootstrap config lang public resources routes vendor; do
-            if [ -d "$CODE_DIR" ]; then
-              chgrp -R www-data "$CODE_DIR"
-              chmod -R g+rX "$CODE_DIR"
-            fi
-          done
-          chmod g+r artisan
-          chgrp www-data .env database/cinelist.sqlite
+          # Keep server-side ownership and group assignments; the SSH user
+          # cannot change groups on this host.
           chmod 640 .env
           chmod 660 database/cinelist.sqlite
-          # Apache can create Blade cache files while this deploy user clears/rebuilds views.
-          # Only adjust files owned by this SSH user; chgrp/chmod on concurrent www-data files
-          # fails with EPERM even when the file is already readable by Apache.
+          # Only adjust files owned by this SSH user; Apache-owned files are left alone.
           DEPLOY_USER="$(id -un)"
-          find storage database bootstrap/cache -xdev -user "$DEPLOY_USER" ! -group www-data -exec chgrp www-data {} +
           find storage database bootstrap/cache -xdev -user "$DEPLOY_USER" -exec chmod g+rwX {} +
           find storage database bootstrap/cache -xdev -type d -user "$DEPLOY_USER" -exec chmod g+s {} +
 
