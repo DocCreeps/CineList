@@ -1,7 +1,7 @@
 <div>
     <h1 class="font-display text-3xl tracking-wide text-zinc-100">NOUVEAU MOT DE PASSE</h1>
 
-    <form wire:submit="reset" class="mt-6 space-y-4">
+    <form wire:submit="resetPassword" class="mt-6 space-y-4">
         <div>
             <label for="email" class="mb-1.5 block text-xs font-bold uppercase tracking-wide text-zinc-500">E-mail</label>
             <input wire:model="email" id="email" type="email" autocomplete="username" required autofocus
