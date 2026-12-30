@@ -28,7 +28,7 @@ class ResetPassword extends Component
         $this->email = (string) request()->query('email', '');
     }
 
-    public function reset(ResetsUserPasswords $resetter): void
+    public function resetPassword(ResetsUserPasswords $resetter): void
     {
         // La politique de mot de passe (12 caractères, majuscule, minuscule,
         // chiffre, caractère spécial) vient de Password::defaults(), définie
